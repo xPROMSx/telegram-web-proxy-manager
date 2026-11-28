@@ -76,9 +76,9 @@ class ManagerUI(unittest.TestCase):
                     self.assertEqual(result,0)
                     self.assertTrue(title.encode() in output and last.encode() in output,'localized seven-entry menu')
                     self.assertEqual(output.count(b'SELECT LANGUAGE /'),1)
-                    self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v1.3.4'),2,
+                    self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v1.3.5'),2,
                                      'language and main menu each show the current version once')
-                    self.assertEqual(output.count(b'v1.3.4'),2)
+                    self.assertEqual(output.count(b'v1.3.5'),2)
                     self.assertTrue(('ROUTE:'+action).encode() in output,'operation/provenance preserved')
                     self.assertEqual(output.count(b'ROUTE:'),1)
 
@@ -90,7 +90,7 @@ class ManagerUI(unittest.TestCase):
             if args==('--install',): self.assertTrue(b'ROUTE:install:0:0' in output)
             else:
                 self.assertTrue(b'Usage:' in output)
-                self.assertEqual(output.count(b'Telegram Web Proxy Manager 1.3.4'),1)
+                self.assertEqual(output.count(b'Telegram Web Proxy Manager 1.3.5'),1)
         result = subprocess.run(['bash','-c','source ./telemt-web-manager.sh'],cwd=ROOT,capture_output=True)
         self.assertEqual((result.returncode,result.stdout,result.stderr),(0,b'',b''))
         result = subprocess.run(['python3','-c',"import importlib.util; s=importlib.util.spec_from_file_location('ui_import','lib/safety.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)"],cwd=ROOT,capture_output=True)
@@ -127,14 +127,14 @@ class ManagerUI(unittest.TestCase):
             for env,color in (({},True),({'NO_COLOR':''},False),({'TERM':'dumb'},False)):
                 result,output,_=terminal(ROUTES,language,env=env)
                 self.assertEqual(result,0)
-                self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v1.3.4'),2)
+                self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v1.3.5'),2)
                 self.assertEqual(b'\x1b[' in output,color)
         # A fixture source version proves the title is not a second literal pin.
         code='source <(sed "s/^readonly SCRIPT_VERSION=.*/readonly SCRIPT_VERSION=9.8.7/" ./telemt-web-manager.sh); ui_header TITLE'
         result,output,error=terminal(code,output_tty=False)
         self.assertEqual(result,0)
         self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v9.8.7'),1)
-        self.assertTrue(b'1.3.4' not in output and b'\x1b' not in output+error)
+        self.assertTrue(b'1.3.5' not in output and b'\x1b' not in output+error)
 
     def test_actual_install_questions_keep_input_values(self):
         code='''source ./telemt-web-manager.sh
@@ -286,6 +286,63 @@ printf 'ACCEPTED\\n'
                                              env={'FIXTURE_AGREE_TOS':'1'})
                 self.assertEqual(result, 0)
                 self.assertIn(b'ACCEPTED', output)
+
+    def test_acme_account_menu_uses_exact_id_without_registration_prompts(self):
+        code = '''source ./telemt-web-manager.sh
+CERT_ROOT=$1
+unset EMAIL AGREE_TOS
+preflight() { :; }; take_lock() { :; }; recover_update() { :; }
+ss() { :; }; helper() { printf 0; }
+certbot() { printf '%s\\n' "$@" >"$CERT_ROOT/args"; }
+validate_certificate() { :; }; certificate_renewal_contract() { :; }
+write_certificate_state() { :; }; renewal_scheduler_status() { :; }
+install_manager() { DOMAIN=proxy.example.com; ensure_certificate; }
+main
+'''
+        ids = ('11111111111111111111111111111111', '11111111222222222222222222222222')
+        messages = (('1', 'Select an account:', 'ACME account selection cancelled', 'Invalid ACME account selection'),
+                    ('2', 'Выберите учётную запись:', 'Выбор аккаунта ACME отменён', 'Неверный выбор аккаунта ACME'))
+        for language, prompt, cancelled, invalid in messages:
+            for selection, index, failure in ((b'1\n', 0, ''), (b'2\n', 1, ''), (b'0\n', None, cancelled),
+                    (b'\x04', None, cancelled), (b'3\n', None, invalid), (b'\n', None, invalid)):
+                with self.subTest(language=language, selection=selection), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    for account in ids:
+                        path = root/'accounts/acme-v02.api.letsencrypt.org/directory'/account
+                        path.mkdir(parents=True)
+                        for filename in ('meta.json', 'regr.json', 'private_key.json'):
+                            (path/filename).write_text('PRIVATE_ACCOUNT_FIXTURE operator@example.invalid')
+                    answer = language.encode()+b'\n1\n'+selection
+                    result, output, _ = terminal(code, answer, args=(directory,))
+                    self.assertIn(prompt.encode(), output)
+                    for number, account in enumerate(ids, 1):
+                        self.assertIn(f'{number}. {account}'.encode(), output)
+                    for private_or_irrelevant in (b'PRIVATE_ACCOUNT_FIXTURE', b'operator@example.invalid', b'[Y/n]',
+                                                  b'ACME registration email', 'Email для регистрации ACME'.encode()):
+                        self.assertNotIn(private_or_irrelevant, output)
+                    path = root/'args'
+                    if index is None:
+                        self.assertEqual(result, 1)
+                        self.assertIn(failure.encode(), output)
+                        self.assertFalse(path.exists())
+                    else:
+                        self.assertEqual(result, 0)
+                        flags = path.read_text().splitlines()
+                        self.assertEqual(flags[flags.index('--account')+1], ids[index])
+                        self.assertNotIn('--email', flags)
+                        self.assertNotIn('--agree-tos', flags)
+
+    def test_account_cli_option_requires_install_and_value(self):
+        for action in ('--update', '--check', '--repair', '--uninstall'):
+            result, output, _ = terminal(ROUTES, args=(action, '--account', 'fixture'))
+            self.assertEqual(result, 1)
+            self.assertIn(b'--account requires --install', output)
+            self.assertNotIn(b'ROUTE:', output)
+        for suffix in ((), ('',), ('--agree-tos',)):
+            result, output, _ = terminal(ROUTES, args=('--install', '--account', *suffix))
+            self.assertEqual(result, 1)
+            self.assertIn(b'Missing ACCOUNT_ID for --account', output)
+            self.assertNotIn(b'ROUTE:', output)
 
     def test_partial_certbot_paths_are_explained_without_deleting_them(self):
         for location in ('live', 'renewal', 'archive'):

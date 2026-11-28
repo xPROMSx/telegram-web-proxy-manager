@@ -179,27 +179,42 @@ run actual Nginx/TLS/HTTP with a Python origin, not a running Telemt; ACME conte
 serving there is real, issuance is not performed. SOCKS configuration syntax is
 checked by real Telemt healthcheck; actual SOCKS egress is not exercised by CI.
 
-## ACME reload readiness and failed-issuance retry
+## ACME account selection, reload readiness and rollback
 
-`tests/acme.sh` runs the production token probe and webroot issuance functions
-with the real planner, filesystem rollback and certificate validation. Curl,
-delays, Nginx/service operations and Certbot issuance are mocked. The suite is
-already registered in `tests/suites.json` under `Integration / Nginx`.
+`tests/acme.sh` exercises standalone and webroot issuance with the real planner,
+filesystem rollback, token probe logic and certificate validation. Curl, delays,
+Nginx/service operations and Certbot issuance are mocked. The suite runs under
+`Integration / Nginx` directly and through the existing 3x-ui profile matrix.
+The Certbot fixture reproduces ambiguous issuance with two accounts and checks
+the exact selected ID in both modes. Cases cover registration with email and
+consent, automatic use of one account, explicit CLI selection and early refusal
+for missing or unknown selections. Staging and stray account-store entries are
+excluded. Fixtures also check refusal when a default Certbot config enables
+staging or dry-run. Reusing an owned certificate bypasses issuance even with two
+accounts.
+`test_ui.py` uses real PTYs for bilingual selection of either account, cancellation,
+invalid input and EOF, and checks that existing-account selection omits the
+registration prompts and private values.
+
 `probe-reload-ready` returns two HTTP 404 failures before the correct token;
 `probe-fail` checks ten failed requests, nine pauses, bounded curl timeouts,
 one specific error, no Certbot call and restored Nginx. Wrong-token and
 failed-curl-with-correct-token cases preserve the complete success condition.
-`probe-rollback-retry` first fails issuance, executes rollback, verifies the
-remaining unmarked directory skeleton, then successfully repeats installation.
-An empty unmarked root is accepted; a file inside the skeleton, symlink, foreign
-marker and unrelated empty directory refuse without changing those objects.
-Cases report independently so the original code exposes both issuance failures
-in one run; no scenario-selection variable or new framework is introduced.
+Retries cover failures of the probe and Certbot. Rollback cases verify that
+new directories disappear, a pre-existing empty root keeps its mode, TERM
+during issuance or directory creation rolls back, and foreign files and Nginx
+configuration bytes are preserved. A foreign file that prevents directory
+cleanup leaves the backup and triggers the manual-recovery warning. The suite
+checks bilingual diagnostics, the exit code and log location, suppression of
+private Certbot output and a single general failure notice. Post-validation and
+post-renewal cases retain the issued lineage. The prior unmarked empty-root
+compatibility and refusals for files, symlinks, foreign markers and unrelated
+directories remain covered.
 
-These tests prove bounded control flow without waiting in real time. They do
-not reproduce Nginx worker replacement, measure wall-clock reload readiness or
-perform live ACME issuance/renewal. `tests/nginx.sh` separately retains real
-Nginx/token serving coverage; neither suite proves live VPS acceptance.
+The tests exercise bounded control flow with mocked delays and a Certbot fixture.
+Live Certbot account loading, certificate issuance and renewal, actual Nginx
+worker replacement during rollback, and VPS acceptance require separate checks.
+`tests/nginx.sh` separately exercises real Nginx and HTTP token serving.
 
 ## Owner live acceptance history
 
