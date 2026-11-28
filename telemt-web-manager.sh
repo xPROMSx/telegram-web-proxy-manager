@@ -983,24 +983,22 @@ acme_probe() {
     return "$code"
 }
 
-issue_webroot_certificate() {
+begin_acme_transaction() {
     local acme_tmp
-    acme_tmp=$(mktemp -d "$TMP/acme.XXXXXXXX")
-    TMP=$acme_tmp run_webroot_issuance "$@"
-}
-
-run_webroot_issuance() (
-    # Separate transaction: successful issuance keeps the renewal vhost even if
-    # a later Telemt installation fails. Failure restores only ACME mutations.
-    local acme_dir signal=0
-    local -a acme_dirs=()
+    acme_tmp=$(mktemp -d "$TMP/acme.XXXXXXXX") || return
+    TMP=$acme_tmp
     CERT_ONLY=1 INSTALLING=1 PLAN_MODE=acme
-    # Separate certificate subshell deliberately isolates its tracked edits.
-    # shellcheck disable=SC2030
     CHANGED=() ORIGINAL=()
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
+}
+
+issue_webroot_certificate() (
+    # Successful issuance keeps its renewal vhost even if Telemt setup fails.
+    local acme_dir signal=0
+    local -a acme_dirs=()
+    begin_acme_transaction
     nginx_plan
     helper safe-path "$ACME_ROOT" || ui_die 'Unsafe ACME webroot' 'Небезопасный каталог ACME webroot; операция остановлена'
     if [[ -e $ACME_ROOT ]]; then
