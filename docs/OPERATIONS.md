@@ -155,8 +155,9 @@ For new issuance, both standalone and webroot use the Let's Encrypt production
 directory and its standard Certbot account store at
 `/etc/letsencrypt/accounts/acme-v02.api.letsencrypt.org/directory/`.
 TWPM uses the sole account automatically. With several accounts, the interactive
-prompt lists full account IDs and requires a selection. For noninteractive
-installation, supply the full ID of the desired production account:
+Install menu lists full account IDs and requires a selection. For command-line
+installation with several accounts, supply the full ID of the desired production
+account:
 
 ```sh
 telegram-web-proxy-manager --install \

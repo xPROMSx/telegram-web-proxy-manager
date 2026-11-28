@@ -810,7 +810,9 @@ prepare_certbot_args() {
     elif (( ${#accounts[@]} == 1 )); then
         selected_id=${accounts[0]}
     else
-        [[ -t 0 && -t 1 ]] || ui_die "Multiple Let's Encrypt accounts found. Specify --account ACCOUNT_ID." "Найдено несколько учётных записей Let's Encrypt. Укажите --account ACCOUNT_ID."
+        if (( ! INTERACTIVE_INSTALL )) || [[ ! -t 0 || ! -t 1 ]]; then
+            ui_die "Multiple Let's Encrypt accounts found. Specify --account ACCOUNT_ID." "Найдено несколько учётных записей Let's Encrypt. Укажите --account ACCOUNT_ID."
+        fi
         ui_info "Multiple Let's Encrypt accounts found." "Найдено несколько учётных записей Let's Encrypt."
         for index in "${!accounts[@]}"; do
             printf '  %d. %s\n' "$((index+1))" "${accounts[index]}"

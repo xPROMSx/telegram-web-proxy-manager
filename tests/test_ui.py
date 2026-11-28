@@ -290,6 +290,7 @@ printf 'ACCEPTED\\n'
     def test_acme_account_menu_uses_exact_id_without_registration_prompts(self):
         code = '''source ./telemt-web-manager.sh
 CERT_ROOT=$1
+shift
 unset EMAIL AGREE_TOS
 preflight() { :; }; take_lock() { :; }; recover_update() { :; }
 ss() { :; }; helper() { printf 0; }
@@ -297,40 +298,47 @@ certbot() { printf '%s\\n' "$@" >"$CERT_ROOT/args"; }
 validate_certificate() { :; }; certificate_renewal_contract() { :; }
 write_certificate_state() { :; }; renewal_scheduler_status() { :; }
 install_manager() { DOMAIN=proxy.example.com; ensure_certificate; }
-main
+main "$@"
 '''
         ids = ('11111111111111111111111111111111', '11111111222222222222222222222222')
         messages = (('1', 'Select an account:', 'ACME account selection cancelled', 'Invalid ACME account selection'),
                     ('2', 'Выберите учётную запись:', 'Выбор аккаунта ACME отменён', 'Неверный выбор аккаунта ACME'))
-        for language, prompt, cancelled, invalid in messages:
-            for selection, index, failure in ((b'1\n', 0, ''), (b'2\n', 1, ''), (b'0\n', None, cancelled),
-                    (b'\x04', None, cancelled), (b'3\n', None, invalid), (b'\n', None, invalid)):
-                with self.subTest(language=language, selection=selection), tempfile.TemporaryDirectory() as directory:
-                    root = Path(directory)
-                    for account in ids:
-                        path = root/'accounts/acme-v02.api.letsencrypt.org/directory'/account
-                        path.mkdir(parents=True)
-                        for filename in ('meta.json', 'regr.json', 'private_key.json'):
-                            (path/filename).write_text('PRIVATE_ACCOUNT_FIXTURE operator@example.invalid')
-                    answer = language.encode()+b'\n1\n'+selection
-                    result, output, _ = terminal(code, answer, args=(directory,))
-                    self.assertIn(prompt.encode(), output)
-                    for number, account in enumerate(ids, 1):
-                        self.assertIn(f'{number}. {account}'.encode(), output)
-                    for private_or_irrelevant in (b'PRIVATE_ACCOUNT_FIXTURE', b'operator@example.invalid', b'[Y/n]',
-                                                  b'ACME registration email', 'Email для регистрации ACME'.encode()):
-                        self.assertNotIn(private_or_irrelevant, output)
-                    path = root/'args'
-                    if index is None:
-                        self.assertEqual(result, 1)
-                        self.assertIn(failure.encode(), output)
-                        self.assertFalse(path.exists())
-                    else:
-                        self.assertEqual(result, 0)
-                        flags = path.read_text().splitlines()
-                        self.assertEqual(flags[flags.index('--account')+1], ids[index])
-                        self.assertNotIn('--email', flags)
-                        self.assertNotIn('--agree-tos', flags)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for account in ids:
+                path = root/'accounts/acme-v02.api.letsencrypt.org/directory'/account
+                path.mkdir(parents=True)
+                for filename in ('meta.json', 'regr.json', 'private_key.json'):
+                    (path/filename).write_text('PRIVATE_ACCOUNT_FIXTURE operator@example.invalid')
+            path = root/'args'
+            for language, prompt, cancelled, invalid in messages:
+                for selection, index, failure in ((b'1\n', 0, ''), (b'2\n', 1, ''), (b'0\n', None, cancelled),
+                        (b'\x04', None, cancelled), (b'3\n', None, invalid), (b'\n', None, invalid)):
+                    with self.subTest(language=language, selection=selection):
+                        path.unlink(missing_ok=True)
+                        answer = language.encode()+b'\n1\n'+selection
+                        result, output, _ = terminal(code, answer, args=(directory,))
+                        self.assertIn(prompt.encode(), output)
+                        for number, account in enumerate(ids, 1):
+                            self.assertIn(f'{number}. {account}'.encode(), output)
+                        for private_or_irrelevant in (b'PRIVATE_ACCOUNT_FIXTURE', b'operator@example.invalid', b'[Y/n]',
+                                                      b'ACME registration email', 'Email для регистрации ACME'.encode()):
+                            self.assertNotIn(private_or_irrelevant, output)
+                        if index is None:
+                            self.assertEqual(result, 1)
+                            self.assertIn(failure.encode(), output)
+                            self.assertFalse(path.exists())
+                        else:
+                            self.assertEqual(result, 0)
+                            flags = path.read_text().splitlines()
+                            self.assertEqual(flags[flags.index('--account')+1], ids[index])
+                            self.assertNotIn('--email', flags)
+                            self.assertNotIn('--agree-tos', flags)
+            result, output, _ = terminal(code, b'1\n', args=(directory, '--install'))
+            self.assertEqual(result, 1)
+            self.assertIn(b'Specify --account ACCOUNT_ID.', output)
+            self.assertNotIn(b'Select an account:', output)
+            self.assertFalse(path.exists())
 
     def test_account_cli_option_requires_install_and_value(self):
         for action in ('--update', '--check', '--repair', '--uninstall'):

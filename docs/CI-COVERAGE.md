@@ -188,10 +188,11 @@ Nginx/service operations and Certbot issuance are mocked. The suite runs under
 The Certbot fixture reproduces ambiguous issuance with two accounts and checks
 the exact selected ID in both modes. Cases cover registration with email and
 consent, automatic use of one account, explicit CLI selection and early refusal
-for missing or unknown selections. Staging and stray account-store entries are
-excluded. Fixtures also check refusal when a default Certbot config enables
-staging or dry-run. Reusing an owned certificate bypasses issuance even with two
-accounts.
+for missing or unknown selections. The CLI requires an explicit choice with
+several accounts even when attached to a TTY. Staging and stray account-store
+entries are excluded. Fixtures also check refusal when a default Certbot config
+enables staging or dry-run. Reusing an owned certificate bypasses issuance even
+with two accounts.
 `test_ui.py` uses real PTYs for bilingual selection of either account, cancellation,
 invalid input and EOF, and checks that existing-account selection omits the
 registration prompts and private values.
