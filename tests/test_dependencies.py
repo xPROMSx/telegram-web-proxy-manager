@@ -13,7 +13,7 @@ from test_safety import ROOT
 # Independent inventory of the production commands; existing platform is mocked.
 TOOLS = ('curl tar openssl jq dig certbot flock ss sha256sum timeout iptables ip6tables '
          'nft conntrack getent useradd userdel groupdel awk grep sed cmp cat chmod chown cp cut '
-         'date dirname id install mktemp mv readlink rm rmdir sleep stat tr uname wc '
+         'date dirname id install mkdir mktemp mv readlink rm rmdir sleep stat tr uname wc '
          'unshare setpriv chroot ip mount ldd groupadd find iptables-save ip6tables-save '
          'nginx systemctl systemd-path journalctl systemd-run').split()
 MANUAL = 'apt-get update && apt-get install -y --no-install-recommends'
@@ -125,7 +125,7 @@ main "$@"
         result,_,trace=self.run_action(answer=b'1\nY\n')
         self.assertEqual(result,0); self.assertIn('action install ',trace)
 
-    def test_isolation_tools_only_required_for_install_and_update(self):
+    def test_operation_specific_dependencies(self):
         for action in ('--install','--update','--check','--repair','--uninstall'):
             with self.subTest(action=action):
                 result=subprocess.run(['/bin/bash','-c','source "$1"; dependency_commands "$2"',
@@ -135,6 +135,7 @@ main "$@"
                 commands=set(result.stdout.decode().splitlines())
                 for tool in ('unshare','setpriv','chroot','ldd'):
                     self.assertEqual(tool in commands,action in ('--install','--update'))
+                self.assertEqual('mkdir' in commands, action == '--install')
                 self.assertTrue({'iptables','ip6tables','nft','conntrack'} <= commands)
 
     def test_wc_inventory_covers_normal_actions_only(self):

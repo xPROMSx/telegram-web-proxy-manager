@@ -4,7 +4,7 @@ set +x
 set -Eeuo pipefail
 umask 077
 export LC_ALL=C
-readonly SCRIPT_VERSION=1.3.4
+readonly SCRIPT_VERSION=1.3.5
 # Parsed statically by the bootstrap; never execute a downloaded manager to inspect it.
 readonly UPDATE_JOURNAL_SCHEMAS=1
 readonly UPDATE_RECEIPT_SCHEMAS=1
@@ -27,12 +27,14 @@ STATE=/var/lib/telemt-web-manager
 DATA=/var/lib/telemt
 ACME_ROOT=/var/lib/telemt-web-manager-acme
 CERT_ROOT=/etc/letsencrypt
+readonly ACME_SERVER=https://acme-v02.api.letsencrypt.org/directory
+readonly CERTBOT_LOG_DIR=/var/log/letsencrypt
 CONFIG_DIR=/etc/telemt
 RENEW_HOOK=/etc/letsencrypt/renewal-hooks/deploy/telemt-web-manager
 NGINX_ROOT=/etc/nginx
 BACKUP_ROOT=/root/telemt-backups
 LOCK=/run/lock/telemt-web-manager.lock
-TMP='' BACKUP='' DOMAIN='' PUBLIC_IP='' SOCKS='' CANDIDATE=''
+TMP='' BACKUP='' DOMAIN='' PUBLIC_IP='' SOCKS='' CANDIDATE='' ACCOUNT_ID=''
 ARMED=0 INSTALLING=0 NGINX_CHANGED=0 UNINSTALLING=0
 CONFIRM_UNINSTALL=0 DELETE_CERTIFICATE=0 CERT_CLEANUP_RUNNING=0 UNINSTALL_ENABLED='' UNINSTALL_ACTIVE=''
 CERT_ONLY=0 NGINX_ONLY=0 PLAN_MODE=web
@@ -50,7 +52,7 @@ readonly -A TOOL_PACKAGES=(
     [useradd]=passwd [userdel]=passwd [groupadd]=passwd [groupdel]=passwd [find]=findutils
     [awk]=mawk [grep]=grep [sed]=sed [cmp]=diffutils
     [cat]=coreutils [chmod]=coreutils [chown]=coreutils [cp]=coreutils [cut]=coreutils
-    [date]=coreutils [dirname]=coreutils [id]=coreutils [install]=coreutils [mktemp]=coreutils
+    [date]=coreutils [dirname]=coreutils [id]=coreutils [install]=coreutils [mkdir]=coreutils [mktemp]=coreutils
     [mv]=coreutils [readlink]=coreutils [rm]=coreutils [rmdir]=coreutils [sha256sum]=coreutils
     [sleep]=coreutils [stat]=coreutils [timeout]=coreutils [tr]=coreutils [uname]=coreutils [wc]=coreutils
     [unshare]=util-linux [setpriv]=util-linux [chroot]=coreutils [ip]=iproute2 [mount]=util-linux [ldd]=libc-bin
@@ -208,7 +210,7 @@ rollback() {
     if (( FRESH_SITE )); then fresh_roots+=("$SITE_ROOT"); fi
     # In an EXIT trap, bare return can reuse the pre-trap signal status.
     if (( UNINSTALLING )); then uninstall_rollback; return "$?"; fi
-    ui_warn 'Rolling back managed changes.' 'Восстанавливаем состояние до изменений.' >&2
+    if (( ! CERT_ONLY )); then ui_warn 'Rolling back managed changes.' 'Восстанавливаем состояние до изменений.' >&2; fi
     if (( INSTALLING && ! CERT_ONLY )); then
         if (( FRESH_SERVICE_ATTEMPTED )); then
             if ! systemctl disable --now telemt.service; then
@@ -239,6 +241,12 @@ rollback() {
         restart_service && wait_ready 90 || failed=1
     fi
     if (( NGINX_CHANGED )); then nginx_test && nginx_reload || failed=1; fi
+    if (( CERT_ONLY && ! failed )); then
+        for ((index=${#acme_dirs[@]}-1; index>=0; index--)); do
+            helper safe-path "${acme_dirs[index]}" && rmdir -- "${acme_dirs[index]}" 2>/dev/null || failed=1
+        done
+        if (( ! failed )); then ui_warn 'ACME rollback complete.' 'Изменения ACME успешно отменены.' >&2; fi
+    fi
     if (( NGINX_ONLY && ! failed )); then path_health || failed=1; fi
     if (( INSTALLING && ! CERT_ONLY )) && [[ -n $FRESH_JOURNAL ]]; then
         if (( ! failed )) && helper fresh-cleanup-dirs "$FRESH_JOURNAL" "${fresh_roots[@]}"; then
@@ -252,11 +260,13 @@ rollback() {
 cleanup() {
     local code=$?
     trap - EXIT INT TERM HUP
-    if (( ARMED )); then rollback || code=1; fi
+    if (( ARMED )) && ! rollback; then
+        if (( ! CERT_ONLY || code == 0 )); then code=1; fi
+    fi
     if (( CERT_CLEANUP_RUNNING )); then
         ui_warn "Telemt uninstall succeeded. Certificate cleanup interrupted or requires manual review. Backup: $BACKUP" "Telemt удалён. Очистка сертификата прервана или требует ручной проверки. Резервная копия: $BACKUP" >&2
     fi
-    if (( UI_INTERACTIVE && code != 0 )); then
+    if (( UI_INTERACTIVE && ! CERT_ONLY && code != 0 )); then
         ui_err 'Operation did not complete. Review the messages above; manual intervention may be required.' \
             'Операция не завершена. Проверьте сообщения выше; может потребоваться ручное вмешательство администратора.' >&2
     fi
@@ -305,6 +315,7 @@ dependency_commands() {
             printf '%s\n' curl tar openssl jq dig python3 certbot flock ss sha256sum timeout \
                 iptables ip6tables nft conntrack getent useradd userdel groupdel \
                 awk grep sed cmp cat chmod chown cp cut date dirname id install mktemp mv readlink rm rmdir sleep stat tr uname wc
+            if [[ $1 == --install ]]; then printf '%s\n' mkdir; fi
             if [[ $1 != --uninstall ]]; then
                 if [[ $1 == --install || $1 == --update ]]; then
                     printf '%s\n' unshare setpriv chroot ip mount ldd iptables-save ip6tables-save
@@ -759,6 +770,78 @@ apply_nginx() {
     nginx_reload || ui_die 'Nginx reload failed; restoring backup' 'Перезагрузка Nginx не удалась; восстанавливаем резервную копию'
 }
 
+prepare_certbot_args() {
+    local -n args=$1
+    local path id index selection consent selected_id=''
+    local xdg_config=${XDG_CONFIG_HOME-${HOME:-/root}/.config}
+    local test_option='^[[:space:]]*(--)?(staging|test-cert|dry-run)'
+    local enabled="([[:space:]]*[:=][[:space:]]*|[[:space:]]+)['\"]?(true|yes|on|1)['\"]?"
+    local -a accounts=()
+    # Certbot test flags can override the explicit production --server.
+    for path in "$CERT_ROOT/cli.ini" "$xdg_config/letsencrypt/cli.ini"; do
+        if [[ -f $path ]] && grep -Eiq "${test_option}(${enabled})?([[:space:]]+[;#].*)?[[:space:]]*$" "$path"; then
+            ui_die "Certbot test mode is enabled in $path; production issuance requires staging and dry-run to be disabled." "В $path включён тестовый режим Certbot. Для выпуска рабочего сертификата отключите staging и dry-run."
+        fi
+    done
+    for path in "$CERT_ROOT/accounts/${ACME_SERVER#https://}"/*; do
+        id=${path##*/}
+        # Certbot names the directory from its account ID. Only check the
+        # storage layout here; Certbot loads and validates the chosen record.
+        if [[ $id =~ ^[0-9a-f]{32}$ && -f $path/regr.json && -f $path/meta.json && -f $path/private_key.json ]]; then
+            accounts+=("$id")
+        fi
+    done
+    if [[ -n $ACCOUNT_ID ]]; then
+        for id in "${accounts[@]}"; do
+            if [[ $id == "$ACCOUNT_ID" ]]; then selected_id=$id; break; fi
+        done
+        [[ -n $selected_id ]] || ui_die "The account specified by --account was not found in the production Let's Encrypt account store." "Учётная запись из --account не найдена в рабочем хранилище Let's Encrypt."
+    elif (( ${#accounts[@]} == 0 )); then
+        if [[ -t 0 && -z ${EMAIL:-} ]]; then
+            IFS= read -r -p "$(ui_text 'ACME registration email: ' 'Email для регистрации ACME: ')" EMAIL || ui_die 'Unable to read the ACME registration email' 'Не удалось прочитать email для регистрации ACME'
+        fi
+        [[ -n ${EMAIL:-} ]] || ui_die 'New ACME account needs --email and --agree-tos' 'Для регистрации аккаунта ACME нужны --email и --agree-tos'
+        if [[ -t 0 && ${AGREE_TOS:-0} != 1 ]]; then
+            if IFS= read -r -p "$(ui_text "Accept the current Let's Encrypt subscriber agreement? [Y/n] " "Принять действующие условия Let's Encrypt? [Y/n] ")" consent && [[ -z $consent || $consent == y || $consent == Y ]]; then AGREE_TOS=1; fi
+        fi
+        [[ ${AGREE_TOS:-0} == 1 ]] || ui_die 'Use --agree-tos to accept ACME subscriber terms' 'Для согласия с условиями ACME укажите --agree-tos'
+        args=(--email "$EMAIL" --agree-tos)
+        return
+    elif (( ${#accounts[@]} == 1 )); then
+        selected_id=${accounts[0]}
+    else
+        if (( ! INTERACTIVE_INSTALL )) || [[ ! -t 0 || ! -t 1 ]]; then
+            ui_die "Multiple Let's Encrypt accounts found. Specify --account ACCOUNT_ID." "Найдено несколько учётных записей Let's Encrypt. Укажите --account ACCOUNT_ID."
+        fi
+        ui_info "Multiple Let's Encrypt accounts found." "Найдено несколько учётных записей Let's Encrypt."
+        for index in "${!accounts[@]}"; do
+            printf '  %d. %s\n' "$((index+1))" "${accounts[index]}"
+        done
+        ui_info '  0. Cancel' '  0. Отмена'
+        if ! IFS= read -r -p "$(ui_text 'Select an account: ' 'Выберите учётную запись: ')" selection || [[ $selection == 0 ]]; then
+            ui_die 'ACME account selection cancelled' 'Выбор аккаунта ACME отменён'
+        fi
+        for index in "${!accounts[@]}"; do
+            if [[ $selection == "$((index+1))" ]]; then selected_id=${accounts[index]}; break; fi
+        done
+        [[ -n $selected_id ]] || ui_die 'Invalid ACME account selection' 'Неверный выбор аккаунта ACME'
+    fi
+    # The caller reads this array through the nameref.
+    # shellcheck disable=SC2034
+    args=(--account "$selected_id")
+}
+
+request_certificate() {
+    local method=$1 status=0
+    shift
+    certbot certonly --non-interactive --server "$ACME_SERVER" --config-dir "$CERT_ROOT" \
+        --logs-dir "$CERTBOT_LOG_DIR" --"$method" -d "$DOMAIN" --cert-name "$DOMAIN" "$@" >/dev/null 2>&1 || status=$?
+    (( status )) || return 0
+    ui_err "ERROR: Certbot $method issuance failed (exit $status). Log: $CERTBOT_LOG_DIR/letsencrypt.log" \
+        "ОШИБКА: Certbot не выпустил сертификат в режиме $method (код $status). Журнал: $CERTBOT_LOG_DIR/letsencrypt.log" >&2
+    exit "$status"
+}
+
 ensure_certificate() {
     local cert="$CERT_ROOT/live/$DOMAIN/fullchain.pem" key="$CERT_ROOT/live/$DOMAIN/privkey.pem" sockets issued=0
     if [[ ! -e $cert || ! -e $key ]]; then
@@ -766,25 +849,19 @@ ensure_certificate() {
            ! -e $CERT_ROOT/renewal/$DOMAIN.conf && ! -L $CERT_ROOT/renewal/$DOMAIN.conf &&
            ! -e $CERT_ROOT/archive/$DOMAIN && ! -L $CERT_ROOT/archive/$DOMAIN ]] ||
             refuse_install_remnants '/etc/letsencrypt/live/DOMAIN, /etc/letsencrypt/renewal/DOMAIN.conf, /etc/letsencrypt/archive/DOMAIN (DOMAIN is the requested domain / DOMAIN — запрошенный домен)'
-        if [[ -t 0 && -z ${EMAIL:-} ]]; then read -r -p "$(ui_text 'ACME registration email: ' 'Email для регистрации ACME: ')" EMAIL; fi
-        if [[ -t 0 && ${AGREE_TOS:-0} != 1 ]]; then
-            local consent
-            if IFS= read -r -p "$(ui_text "Accept the current Let's Encrypt subscriber agreement? [Y/n] " "Принять действующие условия Let's Encrypt? [Y/n] ")" consent && [[ -z $consent || $consent == y || $consent == Y ]]; then AGREE_TOS=1; fi
-        fi
-        [[ -n ${EMAIL:-} ]] || ui_die 'New certificate needs --email and --agree-tos' 'Для нового сертификата нужны --email и --agree-tos'
-        [[ ${AGREE_TOS:-0} == 1 ]] || ui_die 'Use --agree-tos to accept ACME subscriber terms' 'Для согласия с условиями ACME укажите --agree-tos'
+        local -a certbot_args=()
+        prepare_certbot_args certbot_args
         sockets=$(ss -H -ltn 'sport = :80') || ui_die 'Port 80 inspection failed' 'Не удалось проверить порт 80'
         if [[ -z $sockets ]]; then
             [[ $(helper port80-config "$NGINX_ROOT") == 0 ]] || ui_die 'Nginx config declares port 80 but runtime does not; manual review required' 'В конфигурации Nginx указан порт 80, но слушатель отсутствует; требуется ручная проверка'
             ui_info 'Requesting standalone HTTP-01 certificate on free port 80. Nginx stays running.' 'Запрашиваем сертификат HTTP-01 в режиме standalone на свободном порту 80. Nginx продолжает работать.'
-            certbot certonly --standalone --non-interactive --agree-tos --email "$EMAIL" -d "$DOMAIN" \
-                --cert-name "$DOMAIN" >"$TMP/certbot.log" 2>&1 || ui_die 'Certbot failed; see Certbot own logs' 'Ошибка Certbot; проверьте его журнал'
+            request_certificate standalone "${certbot_args[@]}"
         else
             if ! nginx_runtime_identity || ! nginx_port_owned 80; then
                 ui_die 'Port 80 owner is not the recognized Nginx service' 'Порт 80 занят процессом, принадлежность которого проверенному Nginx не подтверждена'
             fi
             [[ $(helper port80-config "$NGINX_ROOT") == 1 ]] || ui_die 'Nginx runtime/config port 80 mismatch; manual review required' 'Слушатель порта 80 не соответствует конфигурации Nginx; требуется ручная проверка'
-            issue_webroot_certificate
+            issue_webroot_certificate "${certbot_args[@]}"
             # Issuance committed a persistent renewal vhost. Replan WEB changes.
             nginx_plan
         fi
@@ -894,7 +971,7 @@ acme_probe() {
     local token file content attempt code=1
     token=$(openssl rand -hex 16)
     file="$ACME_ROOT/.well-known/acme-challenge/twm-$token"
-    helper safe-path "$file" || return 1
+    if (( CERT_ONLY )); then track_file "$file" || return 1; else helper safe-path "$file" || return 1; fi
     printf '%s' "$token" >"$file"; chmod 0644 "$file"
     # Reload signals Nginx asynchronously: wait only for this HTTP-01 token.
     for ((attempt=0; attempt<10; attempt++)); do
@@ -909,25 +986,27 @@ acme_probe() {
     return "$code"
 }
 
-issue_webroot_certificate() {
-    local parent_tmp=$TMP
-    local TMP
-    TMP=$(mktemp -d "$parent_tmp/acme.XXXXXXXX")
-    (
-    # Separate transaction: successful issuance keeps the renewal vhost even if
-    # a later Telemt installation fails. Failure restores only ACME mutations.
+begin_acme_transaction() {
+    local acme_tmp
+    acme_tmp=$(mktemp -d "$TMP/acme.XXXXXXXX") || return
+    TMP=$acme_tmp
     CERT_ONLY=1 INSTALLING=1 PLAN_MODE=acme
-    # Separate certificate subshell deliberately isolates its tracked edits.
-    # shellcheck disable=SC2030
     CHANGED=() ORIGINAL=()
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
+}
+
+issue_webroot_certificate() (
+    # Successful issuance keeps its renewal vhost even if Telemt setup fails.
+    local acme_dir signal=0
+    local -a acme_dirs=()
+    begin_acme_transaction
     nginx_plan
     helper safe-path "$ACME_ROOT" || ui_die 'Unsafe ACME webroot' 'Небезопасный каталог ACME webroot; операция остановлена'
     if [[ -e $ACME_ROOT ]]; then
         local unexpected
-        # Failed issuance may leave only these empty directories after rollback.
+        # Accept the empty skeleton left by previous manager versions.
         if [[ -d $ACME_ROOT && ! -e $ACME_ROOT/.telemt-web-manager ]] &&
             unexpected=$(find "$ACME_ROOT" -mindepth 1 ! \( -type d \( \
                 -path "$ACME_ROOT/.well-known" -o -path "$ACME_ROOT/.well-known/acme-challenge" \) \) -print -quit) &&
@@ -942,7 +1021,19 @@ issue_webroot_certificate() {
     backup_nginx_context
     ARMED=1
     helper safe-path "$ACME_ROOT/.well-known/acme-challenge" || ui_die 'Unsafe ACME challenge path' 'Небезопасный путь ACME challenge; операция остановлена'
-    install -d -m 0755 "$ACME_ROOT" "$ACME_ROOT/.well-known" "$ACME_ROOT/.well-known/acme-challenge"
+    # Defer signals until a successful mkdir has been added to rollback.
+    trap 'signal=130' INT
+    trap 'signal=143' TERM HUP
+    for acme_dir in "$ACME_ROOT" "$ACME_ROOT/.well-known" "$ACME_ROOT/.well-known/acme-challenge"; do
+        if [[ ! -d $acme_dir ]]; then
+            if mkdir -m 0755 -- "$acme_dir" 2>/dev/null; then acme_dirs+=("$acme_dir")
+            elif (( ! signal )); then ui_die "Cannot create ACME directory: $acme_dir" "Не удалось создать каталог ACME: $acme_dir"; fi
+        fi
+        if (( signal )); then exit "$signal"; fi
+    done
+    trap 'exit 130' INT
+    trap 'exit 143' TERM HUP
+    if (( signal )); then exit "$signal"; fi
     if [[ ! -e $ACME_ROOT/.telemt-web-manager ]]; then
         track_file "$ACME_ROOT/.telemt-web-manager"
         printf '%s\n' "$DOMAIN" >"$ACME_ROOT/.telemt-web-manager"
@@ -951,13 +1042,11 @@ issue_webroot_certificate() {
     apply_nginx
     acme_probe || ui_die 'ACME webroot is not served correctly by local Nginx' 'Локальный Nginx некорректно обслуживает ACME webroot; запрос сертификата остановлен'
     ui_info 'Requesting webroot HTTP-01 certificate. Nginx stays running.' 'Запрашиваем сертификат HTTP-01 через webroot. Nginx продолжает работать.'
-    certbot certonly --webroot --webroot-path "$ACME_ROOT" --non-interactive --agree-tos \
-        --email "$EMAIL" -d "$DOMAIN" --cert-name "$DOMAIN" >"$TMP/certbot.log" 2>&1 || ui_die 'Certbot failed; ACME changes will roll back' 'Ошибка Certbot; изменения ACME будут отменены'
+    request_certificate webroot --webroot-path "$ACME_ROOT" "$@"
     validate_certificate
     helper renewal-contract "$CERT_ROOT" "$DOMAIN" "$ACME_ROOT" || ui_die 'Certbot renewal webroot was not recorded as expected' 'Certbot не сохранил ожидаемый каталог webroot для продления; операция остановлена'
     ARMED=0
-    )
-}
+)
 
 detect_public_ipv4() {
     local url address
@@ -1451,7 +1540,8 @@ usage() {
 Telegram Web Proxy Manager $SCRIPT_VERSION
 Usage: telegram-web-proxy-manager --install|--update|--check|--repair|--uninstall|--help
 Install options: --domain proxy.example.com --public-ip 203.0.113.10
-                 [--socks 127.0.0.1:1080] [--email ADDRESS --agree-tos]
+                 [--socks 127.0.0.1:1080] [--account ACCOUNT_ID]
+                 [--email ADDRESS --agree-tos] (new ACME account)
 Uninstall: --uninstall --confirm-uninstall [--delete-certificate]
 Certificate preserved by default; only proven manager-owned Telemt is removed.
 Without arguments: interactive menu (requires TTY).
@@ -1462,7 +1552,7 @@ EOF
 
 main() {
     local action='' choice arguments=$#
-    MENU_ACTION=0 INTERACTIVE_INSTALL=0 UI_LANG=en UI_INTERACTIVE=0
+    MENU_ACTION=0 INTERACTIVE_INSTALL=0 UI_LANG=en UI_INTERACTIVE=0 ACCOUNT_ID=''
     while (( $# )); do
         case $1 in
             --help) usage; return;;
@@ -1471,6 +1561,9 @@ main() {
                 (( $# >= 2 )) || die 'Missing option value'
                 case $1 in --domain) DOMAIN=${2,,};; --public-ip) PUBLIC_IP=$2;; --socks) SOCKS=$2;; --email) EMAIL=$2;; esac
                 shift 2;;
+            --account)
+                [[ -n ${2:-} && $2 != --* ]] || die 'Missing ACCOUNT_ID for --account'
+                ACCOUNT_ID=$2; shift 2;;
             --confirm-uninstall) CONFIRM_UNINSTALL=1; shift;;
             --delete-certificate) DELETE_CERTIFICATE=1; shift;;
             --agree-tos) AGREE_TOS=1; shift;;
@@ -1488,6 +1581,7 @@ main() {
         MENU_ACTION=1
         case $choice in 1) action=--install; INTERACTIVE_INSTALL=1;; 2) action=--update;; 3) action=--check;; 4) action=--repair;; 5) action=show-web-link;; 6) action=--uninstall;; 0) return;; *) ui_die 'Invalid selection' 'Неверный пункт меню; операция не запускалась';; esac
     fi
+    [[ -z $ACCOUNT_ID || $action == --install ]] || die '--account requires --install'
     if (( CONFIRM_UNINSTALL || DELETE_CERTIFICATE )); then
         [[ $action == --uninstall ]] || die 'Uninstall flags require --uninstall'
         (( ! DELETE_CERTIFICATE || CONFIRM_UNINSTALL )) || die '--delete-certificate requires --confirm-uninstall'

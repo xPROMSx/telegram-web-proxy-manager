@@ -148,9 +148,29 @@ firewall/UFW are untouched. SOCKS authentication and IPv6 upstream need manual r
 Manager-associated certificates are found in `/etc/letsencrypt/live/DOMAIN/`. Validation covers
 hostname, private key permissions, ownership, safe
 Certbot symlinks within archive/DOMAIN and matching public keys. HTTP probes check
-TLS trust. Install requires expiry beyond seven days. For noninteractive new
-issuance, provide `--email` and explicitly accept ACME terms with `--agree-tos`.
-In the interactive prompt, Enter accepts the terms.
+TLS trust. Install requires expiry beyond seven days. Reusing an existing
+validated TWPM certificate skips ACME account selection and issuance.
+
+For new issuance, both standalone and webroot use the Let's Encrypt production
+directory and its standard Certbot account store at
+`/etc/letsencrypt/accounts/acme-v02.api.letsencrypt.org/directory/`.
+TWPM uses the sole account automatically. With several accounts, the interactive
+Install menu lists full account IDs and requires a selection. For command-line
+installation with several accounts, supply the full ID of the desired production
+account:
+
+```sh
+telegram-web-proxy-manager --install \
+    --domain proxy.example.com --public-ip 203.0.113.10 --account ACCOUNT_ID
+```
+
+Only registration of a new account, when the production store has no accounts,
+requires an email and acceptance of the subscriber agreement. Noninteractive
+registration uses `--email ADDRESS --agree-tos`. At the interactive agreement
+prompt, Enter or Y accepts. An existing account is used without changing its
+contacts. Certbot runs noninteractively and validates the selected account.
+If a default `cli.ini` enables staging or dry-run, TWPM stops before issuance
+and names the file. Those Certbot options can override the production server.
 
 Free port 80 uses standalone HTTP-01 without stopping Nginx. If the port belongs
 to the same verified Nginx master/workers, webroot checks supported TCP/80
@@ -175,17 +195,24 @@ to ten times, with a 2-second request timeout and 0.5 seconds between failures
 pauses if Nginx does not answer at all, plus execution overhead). Each try
 requires the exact token through the requested domain's Host on local HTTP/80;
 exhaustion refuses issuance with the ACME-specific error.
-Certbot runs `certonly --webroot --webroot-path`,
-records renewal settings, then certificate and renewal contracts are checked.
-Failure/signals restore ACME changes and reload valid previous configuration;
-existing vhosts are untouched. Only issuance followed by successful certificate and renewal validation commits
-the persistent vhost/webroot for renewal, even if later Telemt installation fails.
-Empty webroot directories may remain after failure. A retry accepts an unmarked
-empty root or only the empty `.well-known/acme-challenge` directory skeleton.
+Certbot runs `certonly --webroot --webroot-path` and records renewal settings.
+TWPM then checks the certificate and renewal contracts. On failure or signal,
+the ACME transaction restores tracked files, validates and reloads the previous
+Nginx configuration when edited, and removes its newly created empty directories
+from `acme-challenge` back up to the ACME root. Pre-existing directories and
+foreign files are preserved. An incomplete rollback retains the backup and
+reports the path for manual recovery. A certificate and renewal record already
+written by Certbot are retained. Successful certificate and renewal validation
+commits the persistent vhost/webroot for renewal even if later Telemt installation
+fails. A retry accepts an unmarked empty root or only the empty
+`.well-known/acme-challenge` directory skeleton left by older versions.
 Files, symlinks, other directories or another domain's marker still refuse;
-an existing marker for this domain retains its ownership checks. Nothing is
-deleted to make an unmarked root acceptable. A surviving Certbot lineage still
-requires the separate recovery procedure below.
+an existing marker for this domain retains its ownership checks. A surviving
+Certbot lineage requires the separate recovery procedure below.
+
+Certbot failures report the issuance mode, Certbot exit code and detailed log at
+`/var/log/letsencrypt/letsencrypt.log`. The manager reports the webroot rollback
+outcome separately. Inspect the detailed log privately.
 
 Check external reachability of 80/443 yourself; firewall rules remain unchanged.
 No new cron/timer is created. Installation and `--check` report enabled
