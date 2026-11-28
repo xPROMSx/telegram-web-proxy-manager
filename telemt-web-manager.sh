@@ -314,7 +314,8 @@ dependency_commands() {
             # Preserve the existing shared prerequisites, including archive tooling.
             printf '%s\n' curl tar openssl jq dig python3 certbot flock ss sha256sum timeout \
                 iptables ip6tables nft conntrack getent useradd userdel groupdel \
-                awk grep sed cmp cat chmod chown cp cut date dirname id install mkdir mktemp mv readlink rm rmdir sleep stat tr uname wc
+                awk grep sed cmp cat chmod chown cp cut date dirname id install mktemp mv readlink rm rmdir sleep stat tr uname wc
+            if [[ $1 == --install ]]; then printf '%s\n' mkdir; fi
             if [[ $1 != --uninstall ]]; then
                 if [[ $1 == --install || $1 == --update ]]; then
                     printf '%s\n' unshare setpriv chroot ip mount ldd iptables-save ip6tables-save
