@@ -38,8 +38,8 @@ class IncludeTests(unittest.TestCase):
         """Captured outputs of LITE config.py and install.py, with test paths relocated."""
         shutil.rmtree(self.root)
         shutil.copytree(ROOT / 'tests/fixtures/nginx-lite' / profile, self.root)
-        for name in ('stream-sni.d', 'stream-upstreams.d'):
-            (self.root / name).mkdir()
+        for name in ('conf.d', 'stream-sni.d', 'stream-upstreams.d'):
+            (self.root / name).mkdir(exist_ok=True)
             (self.root / name).chmod(0o755)
         for name in ('nginx.conf', 'xray-auto-lite-stream.inc'):
             path = self.root / name

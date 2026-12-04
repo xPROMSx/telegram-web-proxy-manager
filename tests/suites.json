@@ -322,7 +322,19 @@
     "tests/fixtures/nginx-3x-includes/snippets/includes.conf",
     "tests/fixtures/nginx-3x-includes/stream-enabled/stream.conf",
     "tests/fixtures/legacy-service-status.html",
-    "tests/fixtures/nginx-http80-3x.conf"
+    "tests/fixtures/nginx-http80-3x.conf",
+    "tests/fixtures/nginx-lite/both/nginx.conf",
+    "tests/fixtures/nginx-lite/both/xray-auto-lite-stream.inc",
+    "tests/fixtures/nginx-lite/both/xray-auto-lite-http.inc",
+    "tests/fixtures/nginx-lite/both/sites-enabled/default",
+    "tests/fixtures/nginx-lite/reality/nginx.conf",
+    "tests/fixtures/nginx-lite/reality/xray-auto-lite-stream.inc",
+    "tests/fixtures/nginx-lite/reality/xray-auto-lite-http.inc",
+    "tests/fixtures/nginx-lite/reality/sites-enabled/default",
+    "tests/fixtures/nginx-lite/xhttp/nginx.conf",
+    "tests/fixtures/nginx-lite/xhttp/xray-auto-lite-stream.inc",
+    "tests/fixtures/nginx-lite/xhttp/xray-auto-lite-http.inc",
+    "tests/fixtures/nginx-lite/xhttp/sites-enabled/default"
   ],
   "metadata": [
     "tests/suites.json"
