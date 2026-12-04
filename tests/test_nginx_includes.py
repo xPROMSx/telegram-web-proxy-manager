@@ -34,6 +34,17 @@ class IncludeTests(unittest.TestCase):
                 path.write_text(edit['content'])
                 path.chmod(0o644)
 
+    def lite_profile(self, profile):
+        """Captured outputs of LITE config.py and install.py, with test paths relocated."""
+        shutil.rmtree(self.root)
+        shutil.copytree(ROOT / 'tests/fixtures/nginx-lite' / profile, self.root)
+        for name in ('stream-sni.d', 'stream-upstreams.d'):
+            (self.root / name).mkdir()
+            (self.root / name).chmod(0o755)
+        for name in ('nginx.conf', 'xray-auto-lite-stream.inc'):
+            path = self.root / name
+            path.write_text(path.read_text().replace('/etc/nginx', str(self.root)))
+
     def test_pr99_http_origin_install_check_uninstall_preserves_neighbor(self):
         stream = self.root / 'stream-enabled/stream.conf'
         self.assertIn('server 127.0.0.1:8443 max_fails=0;', stream.read_text())
@@ -64,6 +75,50 @@ class IncludeTests(unittest.TestCase):
         self.apply(self.plan(uninstall=True))
         self.assertEqual(self.snapshot(), before)
 
+    def test_lite_reality_and_xhttp_profiles_install_check_uninstall(self):
+        for profile in ('reality', 'xhttp', 'both'):
+            with self.subTest(profile=profile):
+                self.lite_profile(profile)
+                before = self.snapshot()
+                plan = self.plan()
+                self.assertEqual(len(plan['edits']), 3)
+                self.assertEqual(self.snapshot(), before)
+                self.apply(plan)
+                self.assertEqual(self.plan()['edits'], [])
+                self.apply(self.plan(uninstall=True))
+                self.assertEqual(self.snapshot(), before)
+
+    def test_lite_profiles_accept_packaged_localhost_acme_vhost(self):
+        for profile in ('reality', 'xhttp', 'both'):
+            with self.subTest(profile=profile):
+                self.lite_profile(profile)
+                before = self.snapshot()
+                planned = self.tmp.name + '/acme.json'
+                s.acme_plan(self.root, self.host, planned, '/var/lib/telemt-web-manager-acme')
+                acme = json.loads(Path(planned).read_text())
+                self.assertEqual(len(acme['edits']), 1)
+                self.assertEqual(self.snapshot(), before)
+                self.apply({'edits': acme['edits']})
+                s.acme_plan(self.root, self.host, planned, '/var/lib/telemt-web-manager-acme')
+                self.assertEqual(json.loads(Path(planned).read_text())['edits'], [])
+                self.apply(self.plan())
+                self.assertEqual(self.plan()['edits'], [])
+                self.apply(self.plan(uninstall=True))
+                (self.root / 'conf.d/telemt-web-manager-acme.conf').unlink()
+                self.assertEqual(self.snapshot(), before)
+
+    def test_localhost_exception_does_not_accept_wildcards_or_regex(self):
+        for name in ('*.example.com', '~^localhost$'):
+            with self.subTest(name=name):
+                self.lite_profile('xhttp')
+                default = self.root / 'sites-enabled/default'
+                default.write_text(default.read_text().replace('localhost', name))
+                before = self.snapshot()
+                with self.assertRaises(ValueError):
+                    s.acme_plan(self.root, self.host, self.tmp.name + '/acme.json',
+                                '/var/lib/telemt-web-manager-acme')
+                self.assertEqual(self.snapshot(), before)
+
     def test_pr99_refuses_unknown_stream_upstreams_without_mutation(self):
         stream = self.root / 'stream-enabled/stream.conf'
         original = stream.read_text()
@@ -81,6 +136,8 @@ class IncludeTests(unittest.TestCase):
             reviewed.replace('    server 127.0.0.1:9443 backup;\n',
                              '    server 127.0.0.1:9443 backup;\n'
                              '    server 127.0.0.1:10555 backup;\n'),
+            reviewed.replace('upstream xray {', 'upstream lite_reality {')
+                    .replace('max_fails=0', 'max_fails=1'),
             reviewed + '\nupstream foreign { server 127.0.0.1:8443 max_fails=0; '
                        'server 127.0.0.1:9443 backup; }',
         )

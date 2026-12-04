@@ -69,6 +69,15 @@ escaped directive/include/listen names and ambiguous syntax are refused.
 Re-running does not duplicate mapping/upstream/vhost. New includes or changes
 during staging cause refusal.
 
+XRAY AUTO LITE is another supported neighbor. Its `map $ssl_preread_server_name
+$lite_route` uses the same two shared include directories and trusted PROXY
+boundary. The reviewed two-server REALITY fallback is accepted under either
+`xray` or `lite_reality`, with the same exact loopback primary and backup
+parameters; other multi-server upstreams remain refused. LITE's
+`lite_xhttp` loopback upstream and TWPM's `twm_frontend` on `127.0.0.1:7444`
+remain independent. For ACME conflict checks, a foreign literal `localhost`
+vhost is allowed; wildcard and regex server names remain unsupported.
+
 New WEB vhosts keep an HTTP `upstream twpm_web_backend` with the single backend
 `127.0.0.1:18080` and `keepalive 32` in the same managed
 `conf.d/telemt-web-manager.conf`, before `server`. HTTP/1.1 and the empty Connection
