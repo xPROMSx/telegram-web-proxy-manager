@@ -138,7 +138,7 @@ WantedBy=multi-user.target
         assert nginx_title.endswith(' -c /etc/nginx/nginx.conf'), 'real Nginx master lacks the exact standard -c path'
     else:
         assert ' -c ' not in nginx_title, 'Ubuntu 24.04 compatibility case must retain stock no -c launch'
-    assert bash('nginx_runtime_identity'), 'production Nginx runtime identity rejected the real master/listener'
+    assert bash('nginx_runtime_identity && printf ok')==b'ok', 'production Nginx runtime identity rejected the real master/listener'
     print('TWM_REAL_NGINX_IDENTITY_OK '+nginx_title,flush=True)
     s.update_run(['systemctl','enable','--now','telemt.service'],timeout=100)
     print('TWM_SETUP_SERVICE_STARTED',flush=True)
