@@ -138,11 +138,11 @@ nginx_runtime_identity() {
     [[ $command == 'nginx: master process '* ]] || return 1
     # Nginx rewrites argv into a display title, so /proc no longer preserves
     # argument boundaries. Accept only the exact standard -c suffix.
-    [[ $command != *' -p '* && $command != *' -p' ]] || return 1
-    if [[ $command == *' -c '* || $command == *' -c' ]]; then
+    [[ $command != *' -p'* ]] || return 1
+    if [[ $command == *' -c'* ]]; then
         [[ $command == *' -c /etc/nginx/nginx.conf' ]] || return 1
         command_without_conf=${command% -c /etc/nginx/nginx.conf}
-        [[ $command_without_conf != *' -c '* && $command_without_conf != *' -c' ]] || return 1
+        [[ $command_without_conf != *' -c'* ]] || return 1
     fi
     nginx -V 2>&1 | grep -q -- '--conf-path=/etc/nginx/nginx.conf' || return 1
     nginx_port_owned 443
