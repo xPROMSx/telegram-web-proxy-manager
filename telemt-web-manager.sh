@@ -129,11 +129,21 @@ now() { date +%s; }
 pause() { sleep 1; }
 
 nginx_runtime_identity() {
-    local pid command
+    local pid command command_without_conf
     pid=$(systemctl show nginx.service -p MainPID --value)
     [[ $pid =~ ^[1-9][0-9]*$ && -r /proc/$pid/cmdline ]] || return 1
     command=$(tr '\0' ' ' <"/proc/$pid/cmdline")
-    [[ $command == 'nginx: master process '* && $command != *' -c'* && $command != *' -p'* ]] || return 1
+    # The rewritten title can be followed by NUL padding in /proc/cmdline.
+    command=${command%"${command##*[! ]}"}
+    [[ $command == 'nginx: master process '* ]] || return 1
+    # Nginx rewrites argv into a display title, so /proc no longer preserves
+    # argument boundaries. Accept only the exact standard -c suffix.
+    [[ $command != *' -p'* ]] || return 1
+    if [[ $command == *' -c'* ]]; then
+        [[ $command == *' -c /etc/nginx/nginx.conf' ]] || return 1
+        command_without_conf=${command% -c /etc/nginx/nginx.conf}
+        [[ $command_without_conf != *' -c'* ]] || return 1
+    fi
     nginx -V 2>&1 | grep -q -- '--conf-path=/etc/nginx/nginx.conf' || return 1
     nginx_port_owned 443
 }
