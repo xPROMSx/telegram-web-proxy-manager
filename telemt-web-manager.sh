@@ -133,6 +133,8 @@ nginx_runtime_identity() {
     pid=$(systemctl show nginx.service -p MainPID --value)
     [[ $pid =~ ^[1-9][0-9]*$ && -r /proc/$pid/cmdline ]] || return 1
     command=$(tr '\0' ' ' <"/proc/$pid/cmdline")
+    # The rewritten title can be followed by NUL padding in /proc/cmdline.
+    command=${command%"${command##*[! ]}"}
     [[ $command == 'nginx: master process '* ]] || return 1
     # Nginx rewrites argv into a display title, so /proc no longer preserves
     # argument boundaries. Accept only the exact standard -c suffix.

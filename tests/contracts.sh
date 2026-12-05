@@ -15,7 +15,7 @@ FAKE_NGINX_CMD='nginx: master process /usr/sbin/nginx'
 FAKE_NGINX_CONF=/etc/nginx/nginx.conf
 FAKE_PORT_OK=1
 systemctl() { printf '%s\n' "$FAKE_PID"; }
-tr() { printf '%s' "$FAKE_NGINX_CMD"; }
+tr() { printf '%s   ' "$FAKE_NGINX_CMD"; }
 nginx() { printf 'configure arguments: --conf-path=%s\n' "$FAKE_NGINX_CONF"; }
 nginx_port_owned() { [[ $FAKE_PORT_OK == 1 ]]; }
 identity_case() {
