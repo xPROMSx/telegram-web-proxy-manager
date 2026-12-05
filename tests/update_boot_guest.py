@@ -106,6 +106,15 @@ WantedBy=multi-user.target
     s.update_write(cert_root/'renewal-hooks/deploy/telemt-web-manager',bash('generate_renewal_hook'),0o755)
     nginx=Path('/etc/nginx')
     s.update_write(nginx/'nginx.conf',b'load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid /run/nginx.pid;\nevents { worker_connections 1024; }\nstream { include twm-stream.conf; }\nhttp { include conf.d/*.conf; }\n',0o644)
+    if 'VERSION_ID="26.04"' in Path('/etc/os-release').read_text():
+        unit=Path('/lib/systemd/system/nginx.service')
+        exec_line=next((line.split('=',1)[1] for line in unit.read_text().splitlines()
+                        if line.startswith('ExecStart=')),None)
+        assert exec_line and exec_line.startswith('/usr/sbin/nginx') and ' -c ' not in exec_line and ' -p ' not in exec_line
+        override=Path('/etc/systemd/system/nginx.service.d/zz-twm-standard-conf.conf')
+        override.parent.mkdir(mode=0o755,parents=True,exist_ok=True)
+        s.update_write(override,('[Service]\nExecStart=\nExecStart='+exec_line+
+                                 ' -c /etc/nginx/nginx.conf\n').encode(),0o644)
     s.update_write(nginx/'twm-stream.conf',(ROOT/'tests/fixtures/nginx/stream.conf').read_bytes(),0o644)
     plan_path=Path('/root/nginx-plan.json'); s.nginx_plan(nginx,HOST,plan_path)
     plan=s.update_json(plan_path.read_bytes())
@@ -123,6 +132,14 @@ WantedBy=multi-user.target
     print('TWM_SETUP_NGINX_RESTART_BEGIN',flush=True)
     s.update_run(['systemctl','restart','nginx'],timeout=90)
     print('TWM_SETUP_NGINX_RESTART_OK',flush=True)
+    nginx_pid=int(s.update_run(['systemctl','show','nginx.service','-p','MainPID','--value']).decode().strip())
+    nginx_title=Path('/proc/'+str(nginx_pid)+'/cmdline').read_bytes().split(b'\0',1)[0].decode()
+    if 'VERSION_ID="26.04"' in Path('/etc/os-release').read_text():
+        assert nginx_title.endswith(' -c /etc/nginx/nginx.conf'), 'real Nginx master lacks the exact standard -c path'
+    else:
+        assert ' -c ' not in nginx_title, 'Ubuntu 24.04 compatibility case must retain stock no -c launch'
+    assert bash('nginx_runtime_identity'), 'production Nginx runtime identity rejected the real master/listener'
+    print('TWM_REAL_NGINX_IDENTITY_OK '+nginx_title,flush=True)
     s.update_run(['systemctl','enable','--now','telemt.service'],timeout=100)
     print('TWM_SETUP_SERVICE_STARTED',flush=True)
     engine=s.UpdateEngine(); old=engine.local_receipt(allow_legacy=True)

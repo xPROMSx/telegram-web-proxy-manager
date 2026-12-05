@@ -6,6 +6,48 @@ source ./telemt-web-manager.sh
 test_dir=$(mktemp -d)
 trap 'rm -rf -- "$test_dir"' EXIT
 DOMAIN=proxy.example.com PUBLIC_IP=203.0.113.10
+
+# Exercise the command title Nginx exposes after rewriting argv[0]. The real
+# systemd/port boundary is covered by the Ubuntu boot guests.
+(
+FAKE_PID=$BASHPID
+FAKE_NGINX_CMD='nginx: master process /usr/sbin/nginx'
+FAKE_NGINX_CONF=/etc/nginx/nginx.conf
+FAKE_PORT_OK=1
+systemctl() { printf '%s\n' "$FAKE_PID"; }
+tr() { printf '%s' "$FAKE_NGINX_CMD"; }
+nginx() { printf 'configure arguments: --conf-path=%s\n' "$FAKE_NGINX_CONF"; }
+nginx_port_owned() { [[ $FAKE_PORT_OK == 1 ]]; }
+identity_case() {
+    local expected=$1 description=$2
+    if (( expected )); then
+        nginx_runtime_identity || { printf 'FAIL - Nginx identity should pass: %s\n' "$description" >&2; exit 1; }
+    elif nginx_runtime_identity; then
+        printf 'FAIL - Nginx identity should refuse: %s\n' "$description" >&2
+        exit 1
+    fi
+}
+identity_case 1 'default configuration without -c'
+FAKE_NGINX_CMD='nginx: master process /usr/sbin/nginx -c /etc/nginx/nginx.conf'
+identity_case 1 'the standard explicit -c path'
+FAKE_NGINX_CMD='nginx: master process /usr/sbin/nginx -c /etc/nginx/nginx.conf.backup'
+identity_case 0 'a path with a suffix'
+FAKE_NGINX_CMD='nginx: master process /usr/sbin/nginx -c /etc/nginx/nginx.conf -c /etc/nginx/nginx.conf'
+identity_case 0 'repeated -c'
+FAKE_NGINX_CMD='nginx: master process /usr/sbin/nginx -p /etc/nginx'
+identity_case 0 '-p prefix'
+FAKE_NGINX_CMD='nginx: master process /usr/sbin/nginx'
+FAKE_NGINX_CONF=/etc/nginx/custom.conf
+identity_case 0 'nonstandard compile-time config path'
+FAKE_NGINX_CONF=/etc/nginx/nginx.conf
+FAKE_PID=0
+identity_case 0 'invalid MainPID'
+FAKE_PID=$BASHPID
+FAKE_PORT_OK=0
+identity_case 0 'port 443 owned by another process'
+printf 'ok - Nginx runtime identity accepts only the default or standard config path\n'
+)
+
 secret=$(openssl rand -hex 16)
 generate_config "$secret" >"$test_dir/config.toml"
 unset secret

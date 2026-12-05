@@ -129,10 +129,13 @@ directories and unrelated routes. Certificate cleanup proves core integration is
 absent independently of the format; Certbot/ACME ownership rules are unchanged.
 
 Regex/wildcard SNI maps, nested dynamic routing, multiple routers, unknown listen
-flags/addresses, custom `nginx -c/-p`, occupied private ports and direct HTTPS
-without a stream router are not automatically configured. Unknown setups are not
-converted into this example. Existing `[::]:443` is preserved; IPv6 Telemt egress
-and a new WEB-domain AAAA record are not enabled automatically.
+flags/addresses, a custom `nginx -c` path or any `nginx -p` prefix, occupied
+private ports and direct HTTPS without a stream router are not automatically
+configured. The standard explicit `-c /etc/nginx/nginx.conf` launch is supported,
+as is the default launch without `-c`; the master process, compile-time config
+path and port 443 ownership must still match. Unknown setups are not converted
+into this example. Existing `[::]:443` is preserved; IPv6 Telemt egress and a new
+WEB-domain AAAA record are not enabled automatically.
 
 The frontend trusts PROXY only from loopback, sends one canonical X-Forwarded-For
 over HTTP/1.1, disables buffering/retries and uses 90-second timeouts. Public HTTP/2
