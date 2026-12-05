@@ -65,6 +65,14 @@ existing sessions still work and reuses a released slot. This uses official
 Telemt and real HTTPS/Nginx, not a mocked admission response. Source-level config
 regressions also preserve the historical eight-session profile as safe tuning.
 
+`tests/contracts.sh` covers the Nginx master-title boundary for the default
+launch and exact `-c /etc/nginx/nginx.conf`, plus wrong/suffixed paths, repeated
+`-c`, `-p`, invalid MainPID and port-443 ownership. In `tests/update_boot.sh`,
+Ubuntu 26.04 starts the real systemd-managed Nginx master with its package
+`ExecStart` parameters preserved and the standard explicit `-c`; the production
+runtime identity, Fresh Install and Check run against it. Ubuntu 24.04 retains
+the stock no-`-c` launch and exercises the same runtime identity path.
+
 Targeted local acceptance on 5 November 2026 used the official Telemt 3.5.16
 binary in isolated container/network namespaces. Stock Ubuntu 24.04 Nginx 1.24.0
 and Ubuntu 26.04 Nginx 1.28.3 both passed config/TLS/WEB checks and measured
