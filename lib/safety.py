@@ -828,7 +828,7 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
         members = list(expand(upstream.children))
         # 3X-UI PR #99: the reviewed REALITY primary/cover fallback pair.
         # All other stream upstreams retain the historical single-server rule.
-        if (upstream.args == ["upstream", "xray"]
+        if (upstream.args in (["upstream", "xray"], ["upstream", "lite_reality"])
                 and [n.args for n in members] ==
                 [["server", "127.0.0.1:8443", "max_fails=0"],
                  ["server", "127.0.0.1:9443", "backup"]]
@@ -1013,7 +1013,7 @@ def acme_plan(root, host, output, webroot):
         names = exact(server.children, "server_name")
         require(len(names) == 1)
         for name in names[0].args[1:]:
-            if name != "_":
+            if name not in ("_", "localhost"):
                 domain(name) # No wildcard/regex/escaped/dynamic name precedence.
             require(name != host or server.path.name == "telemt-web-manager.conf")
         listens = exact(server.children, "listen")
