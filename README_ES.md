@@ -2,19 +2,24 @@
 
 [🇷🇺 Русский](README.md) · [🇬🇧 English](README.en.md) · [🇪🇬 العربية](README_AR.md) · [🇮🇷 فارسی](README_FA.md) · [🇨🇳 简体中文](README_ZH_CN.md) · 🇪🇸 **Español** · [🇹🇷 Türkçe](README_TR.md)
 
-<h1 align="center"><img src="assets/branding/logo.png" alt="Telegram Web Proxy Manager" width="560"></h1>
+![Telegram Web Proxy Manager: proxy Telegram WEB propio en un VPS con Telemt, HTTPS, Nginx, SOCKS5 y sitio de camuflaje](docs/assets/readme/hero-en.webp)
 
-### Tu propio proxy Telegram WEB con HTTPS y un sitio de camuflaje completo
+# Telegram Web Proxy Manager — Tu propio proxy Telegram WEB con HTTPS y un sitio de camuflaje completo
 
 **TELEMT · NGINX · HTTPS · SITIO DE CAMUFLAJE · SOCKS5 · ACTUALIZACIONES SEGURAS**
 
 Un VPS, un dominio exclusivo y un enlace listo para conectar Telegram.
 
+[![Instalar](https://img.shields.io/badge/Instalar-DC6250?style=for-the-badge)](#-inicio-rápido)
+[![Actualizar](https://img.shields.io/badge/Actualizar-268E9C?style=for-the-badge)](#-actualizaciones-y-mantenimiento)
+[![Documentación](https://img.shields.io/badge/Documentaci%C3%B3n-384F75?style=for-the-badge)](#-documentación)
+
 [![Pruebas](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![Versión](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
+[![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)
 
-[📦 Versiones](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [❤️ Apoyar](#-apoyar-el-desarrollo) · [🐛 Informar de un problema](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 Comunidad](https://t.me/promsdev)
+[📦 Versiones](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ Apoyar](#-apoyar-el-desarrollo) · [🐛 Informar de un problema](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 Comunidad](https://t.me/promsdev)
 
 </div>
 
@@ -26,12 +31,14 @@ TWPM y [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) son d
 
 ## ✨ Características
 
-| | |
-| --- | --- |
-| **Sitio de camuflaje completo**<br>Tres temáticas originales, varias páginas, navegación funcional, ilustraciones y diseño adaptado a móviles. | **Instalaciones personalizadas**<br>El nombre, la paleta de colores, los textos y las imágenes se seleccionan al crear el sitio. |
-| **HTTPS mediante Nginx**<br>Dominio exclusivo, Let's Encrypt, enrutamiento SNI y convivencia con otros servicios en TCP/443. | **Integración con 3X-UI AUTO NGINX**<br>Instala o abre el proxy de Telegram desde el menú del proyecto complementario sin sustituir sus conexiones. |
-| **Actualizaciones seguras de Telemt**<br>Búsqueda de versiones oficiales, verificación de autenticidad y funcionamiento, y conservación de la versión anterior operativa. | **Conservación de la instalación**<br>El mantenimiento habitual no sustituye ajustes, claves, datos, certificados ni el sitio. |
-| **Conexión directa o SOCKS5**<br>Elige cómo accede el VPS a Telegram si la conexión directa no está disponible. | **Gestión sencilla**<br>Menús en ruso e inglés para instalar, actualizar, comprobar, reparar, mostrar enlaces y desinstalar. |
+- **Sitio de camuflaje completo** Tres temáticas originales, varias páginas, navegación funcional, ilustraciones y diseño adaptado a móviles.
+- **Instalaciones personalizadas** El nombre, la paleta de colores, los textos y las imágenes se seleccionan al crear el sitio.
+- **HTTPS mediante Nginx** Dominio exclusivo, Let's Encrypt, enrutamiento SNI y convivencia con otros servicios en TCP/443.
+- **Integración con 3X-UI AUTO NGINX** Instala o abre el proxy de Telegram desde el menú del proyecto complementario sin sustituir sus conexiones.
+- **Actualizaciones seguras de Telemt** Búsqueda de versiones oficiales, verificación de autenticidad y funcionamiento, y conservación de la versión anterior operativa.
+- **Conservación de la instalación** El mantenimiento habitual no sustituye ajustes, claves, datos, certificados ni el sitio.
+- **Conexión directa o SOCKS5** Elige cómo accede el VPS a Telegram si la conexión directa no está disponible.
+- **Gestión sencilla** Menús en ruso e inglés para instalar, actualizar, comprobar, reparar, mostrar enlaces y desinstalar.
 
 <a id="quick-start"></a>
 
@@ -43,6 +50,8 @@ Necesitas un **VPS con Ubuntu 24.04 o 26.04**, acceso **root**, Nginx en funcion
 > El dominio del proxy de Telegram debe estar **libre**. No reutilices el dominio del panel de 3X-UI, REALITY, Vision ni de otro sitio existente en Nginx.
 
 **Si ya tienes instalado 3X-UI AUTO NGINX**, abre su menú principal y selecciona **4 — Telegram Web Proxy Manager**. Desde ahí puedes instalar TWPM o ejecutar la instalación existente.
+
+**Si ya tienes instalado XRAY AUTO LITE**, selecciona **3 — Telegram Web Proxy Manager** en su menú, en una versión compatible de Ubuntu.
 
 **Para instalarlo de forma independiente** en un VPS con Nginx compatible, ejecuta como root:
 
@@ -79,6 +88,8 @@ telegram-web-proxy-manager
 
 ## 🌐 Sitios de camuflaje y Nginx
 
+![Sitio de camuflaje completo: tres temas originales, 11 archivos locales y diseño adaptable](docs/assets/readme/cover-site-en.webp)
+
 **Un sitio completo en lugar de una simple página de relleno.** En cada instalación nueva, TWPM crea automáticamente uno de estos tres diseños originales:
 
 - **Botanical Journal** — revista sobre plantas.
@@ -100,10 +111,14 @@ Cada diseño contiene **11 archivos locales**, con varias páginas, estilos e il
 
 **También se admiten otras configuraciones de Nginx** que cumplan los patrones stream/SNI conocidos por TWPM, incluidas algunas con archivos `include` independientes. El gestor no reconfigura cualquier instalación de Nginx: rechaza de forma segura los patrones desconocidos o conflictivos. [Requisitos técnicos](docs/OPERATIONS.md#nginx-requirements).
 
+TWPM también admite [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) con una configuración compatible de Nginx y una versión de Ubuntu admitida.
+
 > [!IMPORTANT]
 > TWPM admite **Ubuntu 24.04 y 26.04**. Que 3X-UI AUTO NGINX admita Debian no significa que Telegram Web Proxy Manager también lo admita.
 
 ## 🔄 Actualizaciones y mantenimiento
+
+![Actualizaciones de Telemt: verificación de versiones oficiales y posibilidad de volver a la versión anterior](docs/assets/readme/telemt-updates-en.webp)
 
 En la primera instalación, el gestor despliega una versión verificada de Telemt. **Universal Update** busca por separado la última versión estable oficial compatible y la valida antes del cambio. Si una actualización falla, existe un mecanismo para recuperar la versión anterior funcional y conservar el estado.
 

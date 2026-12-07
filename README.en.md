@@ -2,36 +2,44 @@
 
 [🇷🇺 Русский](README.md) · 🇬🇧 **English** · [🇪🇬 العربية](README_AR.md) · [🇮🇷 فارسی](README_FA.md) · [🇨🇳 简体中文](README_ZH_CN.md) · [🇪🇸 Español](README_ES.md) · [🇹🇷 Türkçe](README_TR.md)
 
-<h1 align="center"><img src="assets/branding/logo.png" alt="Telegram Web Proxy Manager" width="560"></h1>
+![Telegram Web Proxy Manager (TWPM): self-hosted Telegram WEB proxy, Telemt, HTTPS, Nginx, SOCKS5 and a cover website](docs/assets/readme/hero-en.webp)
 
-### Your own Telegram WEB proxy with HTTPS and a complete cover website
+# Telegram Web Proxy Manager — Self-hosted Telegram WEB proxy on an Ubuntu VPS
 
 **TELEMT · NGINX · HTTPS · COVER WEBSITE · SOCKS5 · SAFE UPDATES**
 
 One VPS, a dedicated domain, and a ready-to-use Telegram connection link.
 
+[![Install](https://img.shields.io/badge/Install-DC6250?style=for-the-badge)](#-quick-start)
+[![Update](https://img.shields.io/badge/Update-268E9C?style=for-the-badge)](#-updates-and-maintenance)
+[![Documentation](https://img.shields.io/badge/Documentation-384F75?style=for-the-badge)](#-documentation)
+
 [![Checks](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![Release](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
+[![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)
 
-[📦 Releases](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [❤️ Support](#-support-development) · [🐛 Report an issue](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 Community](https://t.me/promsdev)
+[📦 Releases](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ Support](#-support-development) · [🐛 Report an issue](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 Community](https://t.me/promsdev)
 
 </div>
 
-**Telegram Web Proxy Manager (TWPM)** is a free manager for deploying and maintaining your own Telegram WEB proxy on a VPS. It uses [Telemt](https://github.com/telemt/telemt) as the proxy engine and Nginx for HTTPS, domain-based routing, and the cover website. The manager configures the necessary components, obtains a Let's Encrypt certificate, and provides a ready-to-use Telegram connection link.
+**Telegram Web Proxy Manager (TWPM)** is a free, open-source tool for installing and maintaining your own Telegram WEB proxy on an Ubuntu VPS. It installs [Telemt](https://github.com/telemt/telemt), integrates with your existing supported Nginx routing, obtains or reuses a validated Let's Encrypt certificate, and creates a complete multi-page cover website. Once installation succeeds, you get a ready-to-use Telegram proxy link.
 
-**More than a Telemt installer:** every fresh installation gets an original, personalized, multi-page website. It uses your existing Nginx rather than a separate web server; the proxy, certificates, and website are managed together.
+Instead of configuring Telemt, HTTPS and the website manually, you manage the proxy from one terminal menu. Update Telemt with candidate validation and rollback, connect to Telegram directly or through an optional SOCKS5 upstream, check the service, and remove the managed installation when needed.
 
-TWPM and [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) are two xPROMSx projects developed to work together. They can share one VPS and one Nginx installation while managing their own settings, certificates, and services independently. **TWPM also supports other compatible Nginx configurations** — installing 3X-UI is optional.
+Use TWPM alongside [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx), [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite), or independently with another supported Nginx setup. The projects can share one VPS while keeping their own services, settings and data independent.
+
+> [!IMPORTANT]
+> **Nginx must already be installed with a supported stream/SNI configuration.** TWPM does not install Nginx, 3X-UI or Xray. You need a dedicated, unused domain.
 
 ## ✨ Features
 
-| | |
-| --- | --- |
-| **Complete cover website**<br>Three original themes, multiple pages, working navigation, illustrations, and mobile-friendly design. | **Personalized installation**<br>Names, color schemes, text, and illustrations are chosen when the site is created. |
-| **HTTPS through Nginx**<br>A dedicated domain, Let's Encrypt, SNI routing, and coexistence with other services on TCP/443. | **3X-UI AUTO NGINX integration**<br>Install or launch the Telegram proxy from the companion project's menu without replacing its connections. |
-| **Safe Telemt updates**<br>Official release discovery, authenticity and health checks, with the previous working version preserved. | **Existing installation preserved**<br>Settings, keys, data, certificates, and the website are not replaced during routine maintenance. |
-| **Direct connection or SOCKS5**<br>Choose how the VPS reaches Telegram servers if direct connectivity is unavailable. | **Simple management**<br>English and Russian menus for installation, updates, checks, repair, connection links, and removal. |
+- **Ready-to-use Telegram WEB proxy.** TWPM configures Telemt and HTTPS and displays the Telegram connection link after setup.
+- **Complete cover website.** Three original themes, personalized names, colors, text and illustrations, multiple pages, working navigation and a mobile-friendly layout.
+- **Your domain and existing Nginx.** Let's Encrypt, SNI routing and coexistence with other services on TCP/443.
+- **Updates without reinstalling.** Universal Update validates official Telemt releases and compatibility, with rollback designed to preserve data, settings, secrets, certificates and the website.
+- **Direct or SOCKS5 connectivity.** Choose how the VPS reaches Telegram servers; the upstream proxy is optional.
+- **Simple management.** English and Russian terminal menus for installation, updates, status checks, verified service restarts, connection links and removal.
 
 <a id="quick-start"></a>
 
@@ -43,6 +51,8 @@ You need a **VPS with Ubuntu 24.04 or 26.04**, **root** access, a running Nginx 
 > The Telegram proxy's domain must be **unused**. Do not reuse a 3X-UI panel, REALITY, Vision, or existing Nginx website domain.
 
 **If 3X-UI AUTO NGINX is already installed**, open its main menu and select **4 — Telegram Web Proxy Manager**. You can install TWPM or launch an existing installation from there.
+
+**If XRAY AUTO LITE is already installed**, select **3 — Telegram Web Proxy Manager** in its menu on a supported Ubuntu system.
 
 **For a standalone installation** on a VPS with supported Nginx, run as root:
 
@@ -79,6 +89,8 @@ telegram-web-proxy-manager
 
 ## 🌐 Cover websites and Nginx
 
+![A complete cover website: three original themes, 11 local files and a mobile-friendly layout](docs/assets/readme/cover-site-en.webp)
+
 **A complete website instead of a generic placeholder.** Each fresh installation automatically creates one of three original designs:
 
 - **Botanical Journal** — a journal about plants.
@@ -98,6 +110,8 @@ Each design has **11 local files** with multiple pages, styling, and illustratio
 - **Independent maintenance:** TWPM manages its own Telemt, website, and certificates without taking over 3X-UI configuration or data.
 - **Backup v3 compatibility:** current 3X-UI AUTO NGINX recognizes standard TWPM configurations. However, the 3X-UI backup **does not replace a backup of Telemt's own data**.
 
+[**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) is also supported as an independent neighboring project when its Nginx configuration is compatible. TWPM requires Ubuntu even if the companion project supports other operating systems.
+
 **Other Nginx configurations are supported** if they match the known TWPM stream/SNI layouts, including certain layouts with separate `include` files. The manager does not rewrite arbitrary Nginx configurations: it refuses unsupported or conflicting layouts safely. [Technical requirements](docs/OPERATIONS.md#nginx-requirements).
 
 > [!IMPORTANT]
@@ -105,20 +119,24 @@ Each design has **11 local files** with multiple pages, styling, and illustratio
 
 ## 🔄 Updates and maintenance
 
+![Verified Telemt updates: official releases, candidate validation and rollback](docs/assets/readme/telemt-updates-en.webp)
+
 On first installation, the manager deploys a verified Telemt version. **Universal Update** separately discovers the latest compatible official stable release and verifies it before switching. If an update fails, recovery of the previous working version and preservation of state are provided.
 
 Updating **TWPM itself** and updating **Telemt** are separate operations. Routine maintenance does not recreate the website, reset secrets, or migrate older installations to a new layout without consent.
 
-Status checks are available from the menu, and repair is available for supported installations when needed. Removal affects only verified manager-owned objects; certificate deletion requires separate confirmation.
+Use the menu to check the installation or restart services after their configuration has been verified. The function does not reconstruct unknown or modified configurations automatically. Removal affects only verified manager-owned objects; certificate deletion requires separate confirmation.
 
 ## ⚙️ Requirements and testing
 
 - **OS:** Ubuntu 24.04 / 26.04, x86_64 or ARM64; root access and systemd.
 - **Network:** a dedicated domain or subdomain, correct DNS A record, and accessible required TCP ports.
-- **Nginx:** an existing supported stream/SNI configuration. The manager does not install Nginx, 3X-UI, or Xray or change system firewall rules.
+- **Nginx:** an existing supported stream/SNI configuration. The manager does not install Nginx, 3X-UI, or Xray or manage the host firewall policy; Telemt uses its own conntrack/firewall mechanisms.
 - **Telemt:** installed by TWPM; the fresh-install baseline is the verified **3.5.16** release, while Universal Update operates separately.
 
 The project undergoes automated and integration tests on supported Ubuntu versions, including real Nginx and Telemt tests. Nonstandard Nginx configurations require separate compatibility checks. [Test coverage and limitations](docs/CI-COVERAGE.md).
+
+A successful HTTPS or WEB check confirms only the tested scenario and does not guarantee resistance to blocking or deep packet inspection (DPI).
 
 ## 📖 Documentation
 

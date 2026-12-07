@@ -2,19 +2,24 @@
 
 [🇷🇺 Русский](README.md) · [🇬🇧 English](README.en.md) · [🇪🇬 العربية](README_AR.md) · [🇮🇷 فارسی](README_FA.md) · 🇨🇳 **简体中文** · [🇪🇸 Español](README_ES.md) · [🇹🇷 Türkçe](README_TR.md)
 
-<h1 align="center"><img src="assets/branding/logo.png" alt="Telegram Web Proxy Manager" width="560"></h1>
+![Telegram Web Proxy Manager：在 VPS 上部署自己的 Telegram WEB 代理，使用 Telemt、HTTPS、Nginx、SOCKS5 和伪装网站](docs/assets/readme/hero-en.webp)
 
-### 在自己的 VPS 上部署支持 HTTPS 和完整伪装网站的 Telegram WEB 代理
+# Telegram Web Proxy Manager — 在自己的 VPS 上部署支持 HTTPS 和完整伪装网站的 Telegram WEB 代理
 
 **TELEMT · NGINX · HTTPS · 伪装网站 · SOCKS5 · 安全更新**
 
 一台 VPS、一个独立域名，以及可直接添加到 Telegram 的连接链接。
 
+[![安装](https://img.shields.io/badge/%E5%AE%89%E8%A3%85-DC6250?style=for-the-badge)](#-快速开始)
+[![更新](https://img.shields.io/badge/%E6%9B%B4%E6%96%B0-268E9C?style=for-the-badge)](#-更新与维护)
+[![文档](https://img.shields.io/badge/%E6%96%87%E6%A1%A3-384F75?style=for-the-badge)](#-文档)
+
 [![检查](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![版本发布](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
+[![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)
 
-[📦 版本发布](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [❤️ 支持项目](#-支持项目开发) · [🐛 反馈问题](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 交流反馈](https://t.me/promsdev)
+[📦 版本发布](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ 支持项目](#-支持项目开发) · [🐛 反馈问题](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 交流反馈](https://t.me/promsdev)
 
 </div>
 
@@ -26,12 +31,14 @@ TWPM 和 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) 是
 
 ## ✨ 主要功能
 
-| | |
-| --- | --- |
-| **完整的伪装网站**<br>三种原创主题、多页面、可用的导航、插图以及适配手机的界面。 | **每次安装都有独特外观**<br>创建网站时自动选择名称、配色、文字和图片。 |
-| **通过 Nginx 提供 HTTPS**<br>独立域名、Let's Encrypt、SNI 路由，并可与其他服务共享 TCP/443。 | **集成 3X-UI AUTO NGINX**<br>可从配套项目的菜单安装或启动 Telegram 代理，不替换原有连接。 |
-| **安全更新 Telemt**<br>发现官方版本、验证来源与运行状态，并保留上一正常版本。 | **保留现有安装**<br>日常维护不会替换设置、密钥、数据、证书和网站。 |
-| **直连或 SOCKS5**<br>当 VPS 无法直连 Telegram 时，可选择经由代理访问。 | **简单管理**<br>提供英语和俄语菜单，可安装、更新、检查、修复、查看链接及卸载。 |
+- **完整的伪装网站** 三种原创主题、多页面、可用的导航、插图以及适配手机的界面。
+- **每次安装都有独特外观** 创建网站时自动选择名称、配色、文字和图片。
+- **通过 Nginx 提供 HTTPS** 独立域名、Let's Encrypt、SNI 路由，并可与其他服务共享 TCP/443。
+- **集成 3X-UI AUTO NGINX** 可从配套项目的菜单安装或启动 Telegram 代理，不替换原有连接。
+- **安全更新 Telemt** 发现官方版本、验证来源与运行状态，并保留上一正常版本。
+- **保留现有安装** 日常维护不会替换设置、密钥、数据、证书和网站。
+- **直连或 SOCKS5** 当 VPS 无法直连 Telegram 时，可选择经由代理访问。
+- **简单管理** 提供英语和俄语菜单，可安装、更新、检查、修复、查看链接及卸载。
 
 <a id="quick-start"></a>
 
@@ -43,6 +50,8 @@ TWPM 和 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) 是
 > Telegram 代理域名必须**尚未被使用**。不要复用 3X-UI 面板、REALITY、Vision 或现有 Nginx 网站的域名。
 
 **如果已经安装了 3X-UI AUTO NGINX**，打开其主菜单，选择 **4 — Telegram Web Proxy Manager**，即可安装 TWPM 或启动已安装的管理器。
+
+**如果已经安装了 XRAY AUTO LITE**，请在受支持的 Ubuntu 系统中打开其菜单并选择 **3 — Telegram Web Proxy Manager**。
 
 **如果独立安装**，请在已配置受支持 Nginx 的 VPS 上以 root 身份执行：
 
@@ -79,6 +88,8 @@ telegram-web-proxy-manager
 
 ## 🌐 伪装网站与 Nginx
 
+![完整的伪装网站：三种原创主题、11 个本地文件和适配移动设备的设计](docs/assets/readme/cover-site-en.webp)
+
 **不再是简单的占位页面，而是完整的网站。** 每次全新安装都会自动创建以下三种原创设计之一：
 
 - **Botanical Journal** — 植物主题杂志。
@@ -100,10 +111,14 @@ telegram-web-proxy-manager
 
 **其他 Nginx 配置也可使用**，前提是符合 TWPM 已知的 stream/SNI 布局，包括部分使用独立 `include` 文件的布局。管理器不会自动改造任意 Nginx 配置；遇到未知或冲突的布局时会安全拒绝。参见[技术要求](docs/OPERATIONS.md#nginx-requirements)。
 
+TWPM 也支持在受支持的 Ubuntu 系统和兼容的 Nginx 配置下与 [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) 一同运行。
+
 > [!IMPORTANT]
 > TWPM 仅支持 **Ubuntu 24.04 和 26.04**。3X-UI AUTO NGINX 支持 Debian，并不代表 Telegram Web Proxy Manager 也支持 Debian。
 
 ## 🔄 更新与维护
+
+![Telemt 更新：验证官方版本，并可回退到先前版本](docs/assets/readme/telemt-updates-en.webp)
 
 首次安装时，管理器会部署经过验证的 Telemt 版本。**Universal Update** 独立查找最新的官方稳定兼容版本，并在切换前进行验证。更新失败时提供恢复上一个正常版本和保留数据状态的机制。
 

@@ -2,19 +2,24 @@
 
 [🇷🇺 Русский](README.md) · [🇬🇧 English](README.en.md) · [🇪🇬 العربية](README_AR.md) · 🇮🇷 **فارسی** · [🇨🇳 简体中文](README_ZH_CN.md) · [🇪🇸 Español](README_ES.md) · [🇹🇷 Türkçe](README_TR.md)
 
-<h1 align="center"><img src="assets/branding/logo.png" alt="Telegram Web Proxy Manager" width="560"></h1>
+![Telegram Web Proxy Manager: پروکسی اختصاصی Telegram WEB روی VPS با Telemt و HTTPS و Nginx و SOCKS5 و سایت پوششی](docs/assets/readme/hero-en.webp)
 
-### پروکسی اختصاصی Telegram WEB با HTTPS و سایت پوششی کامل
+# Telegram Web Proxy Manager — پروکسی اختصاصی Telegram WEB با HTTPS و سایت پوششی کامل
 
 **TELEMT · NGINX · HTTPS · سایت پوششی · SOCKS5 · به‌روزرسانی امن**
 
 یک VPS، یک دامنهٔ مستقل و لینک آماده برای اتصال در تلگرام.
 
+[![نصب](https://img.shields.io/badge/%D9%86%D8%B5%D8%A8-DC6250?style=for-the-badge)](#-شروع-سریع)
+[![به‌روزرسانی](https://img.shields.io/badge/%D8%A8%D9%87%E2%80%8C%D8%B1%D9%88%D8%B2%D8%B1%D8%B3%D8%A7%D9%86%DB%8C-268E9C?style=for-the-badge)](#-بهروزرسانی-و-نگهداری)
+[![مستندات](https://img.shields.io/badge/%D9%85%D8%B3%D8%AA%D9%86%D8%AF%D8%A7%D8%AA-384F75?style=for-the-badge)](#-مستندات)
+
 [![بررسی‌ها](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![انتشار](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
+[![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)
 
-[📦 انتشارها](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [❤️ حمایت](#-حمایت-از-توسعه) · [🐛 گزارش مشکل](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 ارتباط](https://t.me/promsdev)
+[📦 انتشارها](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ حمایت](#-حمایت-از-توسعه) · [🐛 گزارش مشکل](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 ارتباط](https://t.me/promsdev)
 
 </div>
 
@@ -26,12 +31,14 @@
 
 ## ✨ قابلیت‌ها
 
-| | |
-| --- | --- |
-| **سایت پوششی کامل**<br>سه موضوع اختصاصی، چندین صفحه، ناوبری واقعی، تصویرسازی و طراحی سازگار با موبایل. | **شخصی‌سازی هر نصب**<br>نام، ترکیب رنگ، متن‌ها و تصاویر هنگام ساخت سایت انتخاب می‌شوند. |
-| **HTTPS از طریق Nginx**<br>دامنهٔ اختصاصی، Let's Encrypt، مسیریابی SNI و اجرای هم‌زمان با سرویس‌های دیگر روی TCP/443. | **یکپارچگی با 3X-UI AUTO NGINX**<br>نصب یا اجرای پروکسی تلگرام از منوی پروژهٔ همراه، بدون تغییر اتصال‌های آن. |
-| **به‌روزرسانی امن Telemt**<br>شناسایی نسخه‌های رسمی، بررسی اصالت و سلامت نسخهٔ جدید و نگهداری نسخهٔ سالم قبلی. | **حفظ نصب فعلی**<br>تنظیمات، کلیدها، داده‌ها، گواهی‌ها و سایت در نگهداری معمول جایگزین نمی‌شوند. |
-| **اتصال مستقیم یا SOCKS5**<br>انتخاب مسیر دسترسی VPS به سرورهای تلگرام در صورت نبود اتصال مستقیم. | **مدیریت ساده**<br>منوی روسی و انگلیسی برای نصب، به‌روزرسانی، بررسی، تعمیر، نمایش لینک و حذف. |
+- **سایت پوششی کامل** سه موضوع اختصاصی، چندین صفحه، ناوبری واقعی، تصویرسازی و طراحی سازگار با موبایل.
+- **شخصی‌سازی هر نصب** نام، ترکیب رنگ، متن‌ها و تصاویر هنگام ساخت سایت انتخاب می‌شوند.
+- **HTTPS از طریق Nginx** دامنهٔ اختصاصی، Let's Encrypt، مسیریابی SNI و اجرای هم‌زمان با سرویس‌های دیگر روی TCP/443.
+- **یکپارچگی با 3X-UI AUTO NGINX** نصب یا اجرای پروکسی تلگرام از منوی پروژهٔ همراه، بدون تغییر اتصال‌های آن.
+- **به‌روزرسانی امن Telemt** شناسایی نسخه‌های رسمی، بررسی اصالت و سلامت نسخهٔ جدید و نگهداری نسخهٔ سالم قبلی.
+- **حفظ نصب فعلی** تنظیمات، کلیدها، داده‌ها، گواهی‌ها و سایت در نگهداری معمول جایگزین نمی‌شوند.
+- **اتصال مستقیم یا SOCKS5** انتخاب مسیر دسترسی VPS به سرورهای تلگرام در صورت نبود اتصال مستقیم.
+- **مدیریت ساده** منوی روسی و انگلیسی برای نصب، به‌روزرسانی، بررسی، تعمیر، نمایش لینک و حذف.
 
 <a id="quick-start"></a>
 
@@ -43,6 +50,8 @@
 > دامنهٔ پروکسی تلگرام باید **آزاد و بدون استفاده** باشد. از دامنهٔ پنل 3X-UI، REALITY، Vision یا سایر سایت‌های موجود در Nginx استفاده نکنید.
 
 **اگر 3X-UI AUTO NGINX از قبل نصب است**، منوی اصلی آن را باز کنید و گزینهٔ **4 — Telegram Web Proxy Manager** را بزنید. از این بخش می‌توانید TWPM را نصب یا نسخهٔ نصب‌شده را اجرا کنید.
+
+**اگر XRAY AUTO LITE از قبل نصب است**، در نسخهٔ پشتیبانی‌شدهٔ Ubuntu گزینهٔ **3 — Telegram Web Proxy Manager** را از منوی آن انتخاب کنید.
 
 **برای نصب مستقل** روی VPS دارای Nginx پشتیبانی‌شده، با دسترسی root اجرا کنید:
 
@@ -79,6 +88,8 @@ telegram-web-proxy-manager
 
 ## 🌐 سایت‌های پوششی و Nginx
 
+![سایت پوششی کامل: سه موضوع اختصاصی، ۱۱ فایل محلی و طراحی سازگار با موبایل](docs/assets/readme/cover-site-en.webp)
+
 **وب‌سایتی کامل به‌جای یک صفحهٔ پیش‌فرض ساده.** در نصب جدید، TWPM به‌طور خودکار یکی از سه طرح اصلی را می‌سازد:
 
 - **Botanical Journal** — مجله‌ای دربارهٔ گیاهان.
@@ -100,10 +111,14 @@ telegram-web-proxy-manager
 
 **سایر پیکربندی‌های Nginx نیز پشتیبانی می‌شوند**، مشروط بر اینکه با ساختارهای شناخته‌شدهٔ stream/SNI در TWPM سازگار باشند؛ از جمله بعضی ساختارها با فایل‌های `include` مستقل. برنامه پیکربندی‌های دلخواه و ناشناخته را بازسازی نمی‌کند و در صورت ناسازگاری یا تداخل، با حفظ ایمنی از نصب خودداری می‌کند. [نیازمندی‌های فنی](docs/OPERATIONS.md#nginx-requirements).
 
+TWPM همچنین از [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) با پیکربندی سازگار Nginx و نسخهٔ پشتیبانی‌شدهٔ Ubuntu پشتیبانی می‌کند.
+
 > [!IMPORTANT]
 > TWPM فقط از **Ubuntu 24.04 و 26.04** پشتیبانی می‌کند. پشتیبانی از Debian در 3X-UI AUTO NGINX به معنی پشتیبانی Telegram Web Proxy Manager از Debian نیست.
 
 ## 🔄 به‌روزرسانی و نگهداری
+
+![به‌روزرسانی Telemt: بررسی نسخه‌های رسمی و امکان بازگشت به نسخهٔ قبلی](docs/assets/readme/telemt-updates-en.webp)
 
 در نصب اولیه، مدیر نسخهٔ تأییدشده‌ای از Telemt را راه‌اندازی می‌کند. **Universal Update** به‌طور مستقل جدیدترین نسخهٔ رسمی پایدار و سازگار را پیدا کرده و پیش از جایگزینی بررسی می‌کند. در صورت شکست به‌روزرسانی، امکان بازگشت به نسخهٔ سالم قبلی با حفظ وضعیت فراهم است.
 

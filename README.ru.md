@@ -1,5 +1,7 @@
 # Telegram Web Proxy Manager
 
+![Telegram Web Proxy Manager: свой Telegram WEB-прокси на VPS](docs/assets/readme/hero-ru.webp)
+
 Русская документация перенесена в [README.md](README.md).
 English: [README.en.md](README.en.md).
 
