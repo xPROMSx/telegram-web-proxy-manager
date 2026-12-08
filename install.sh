@@ -129,12 +129,18 @@ PYTAG
     bootstrap_download "https://api.github.com/repos/$MANAGER_REPO/releases/$endpoint" "$BOOTSTRAP_TMP/release.json" || bootstrap_die "Manager release metadata unavailable: $endpoint"
     MANAGER_TAG=$({ bootstrap_version_code; cat <<'PYRELEASE'
 import datetime, sys
-value = load_metadata(sys.argv[1])
+try:
+    value = load_metadata(sys.argv[1])
+except ValueError:
+    sys.exit('Invalid release.json: expected JSON with unique fields')
 explicit, repository = sys.argv[2:]
 if not isinstance(value, dict): sys.exit(1)
 tag, release_id = value.get('tag_name'), value.get('id')
 if not isinstance(tag, str) or not tag.startswith('v'): sys.exit(1)
-version_key(tag[1:])
+try:
+    version_key(tag[1:])
+except ValueError:
+    sys.exit('Invalid release.json tag_name: expected SemVer')
 if (type(release_id) is not int or release_id <= 0
         or value.get('url') != f'https://api.github.com/repos/{repository}/releases/{release_id}'
         or value.get('draft') is not False or type(value.get('prerelease')) is not bool
@@ -143,8 +149,11 @@ if (type(release_id) is not int or release_id <= 0
         or value.get('html_url') != f'https://github.com/{repository}/releases/tag/{tag}'):
     sys.exit(1)
 published = value.get('published_at')
-if not isinstance(published, str) or datetime.datetime.fromisoformat(published.replace('Z', '+00:00')).tzinfo is None:
-    sys.exit(1)
+try:
+    if not isinstance(published, str) or datetime.datetime.fromisoformat(published.replace('Z', '+00:00')).tzinfo is None:
+        raise ValueError
+except ValueError:
+    sys.exit('Invalid release.json published_at: expected a timestamp with timezone')
 print(tag)
 PYRELEASE
     } | python3 - "$BOOTSTRAP_TMP/release.json" "$VERSION" "$MANAGER_REPO") || bootstrap_die "Invalid published manager release metadata: $endpoint"
@@ -154,12 +163,15 @@ PYRELEASE
         object=$({ bootstrap_version_code; cat <<'PY'
 import sys
 value = load_metadata(sys.argv[1])
-obj = value.get('object', {})
+if not isinstance(value, dict): sys.exit(1)
+obj = value.get('object')
+if not isinstance(obj, dict): sys.exit(1)
 if sys.argv[3] == '0':
     if value.get('ref') != 'refs/tags/' + sys.argv[2]: sys.exit(1)
 elif value.get('sha') != sys.argv[4]: sys.exit(1)
 sha, kind = obj.get('sha', ''), obj.get('type', '')
-if not re.fullmatch('[0-9a-f]{40}', sha) or kind not in ('commit', 'tag'): sys.exit(1)
+if not isinstance(sha, str) or not re.fullmatch('[0-9a-f]{40}', sha) or kind not in ('commit', 'tag'):
+    sys.exit(1)
 print(sha, kind)
 PY
         } | python3 - "$BOOTSTRAP_TMP/ref.json" "$MANAGER_TAG" "$depth" "${sha:-}"
@@ -575,7 +587,7 @@ try:
             candidate_key, installed_key = version_key(candidate_version), version_key(installed)
             if candidate_key[0][0] != installed_key[0][0]:
                 raise ValueError(f'Installed manager {installed}; selected {candidate_version}; cross-major update refused. '
-                                 'Use the supported uninstall procedure and perform a clean installation. '
+                                 'Run the supported Uninstall, remove the retained manager pair and launchers, then perform a clean installation. '
                                  'Telemt DATA, the old secret and the old connection link do not migrate across major versions.')
             if not explicit and candidate_key < installed_key:
                 raise ValueError(f'Installed manager {installed}; automatically selected {candidate_version}; '

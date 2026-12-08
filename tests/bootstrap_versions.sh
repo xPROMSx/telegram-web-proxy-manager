@@ -8,10 +8,7 @@ SANDBOX=$(mktemp -d)
 trap 'rm -rf -- "$SANDBOX"' EXIT
 if [[ ${1:-} == --release-tag ]]; then
     (( $# == 2 )) || bootstrap_die 'Usage: tests/bootstrap_versions.sh --release-tag vX.Y.Z'
-    if [[ ! $2 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-        bootstrap_die 'Expected a stable release tag vMAJOR.MINOR.PATCH'
-    fi
-    commit=$(git rev-parse --verify "refs/tags/$2^{commit}") || bootstrap_die "Release tag $2 does not exist"
+    commit=$(git rev-parse --verify --end-of-options "refs/tags/$2^{commit}") || bootstrap_die 'Release tag does not resolve to a local commit'
     python3 tools/prepare_release.py "$2" "$commit" --output "$SANDBOX/assets"
     (
         cd -- "$SANDBOX/assets"

@@ -764,7 +764,10 @@ updates. No installed shell content is sourced, evaluated or executed.
 Under the shared lock and after the recovery barrier, the installer compares
 the installed and candidate SemVer. A different major is refused before
 installation staging for both ordinary and explicit selection. To switch
-majors, use the supported Uninstall procedure and perform a clean installation.
+majors, close other manager sessions and complete the supported Uninstall.
+Then remove the retained, verified manager program directory
+`/opt/telemt-web-manager` and its two launchers under `/usr/local/bin` before
+performing a clean installation.
 The new installation receives a new connection link. Telemt DATA, the old
 secret and the old connection link do not migrate across majors. Within a
 major, ordinary installation refuses a downgrade and `--version` permits an
