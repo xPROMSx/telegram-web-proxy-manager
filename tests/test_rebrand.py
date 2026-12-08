@@ -319,15 +319,21 @@ class PublicBrand(unittest.TestCase):
         self.assertEqual(helper.count("'User-Agent': f'telegram-web-proxy-manager/{UPDATE_MANAGER_VERSION}'"), 2)
         for filename in ('README.md', 'README.en.md'):
             text = (ROOT / filename).read_text()
-            # Language navigation now precedes the centered project heading.
-            self.assertIn('<h1 align="center"><img src="assets/branding/logo.png" alt="Telegram Web Proxy Manager" width="560"></h1>', text)
             self.assertNotIn('xPROMSx/telemt-web-manager', text)
             self.assertIn('xPROMSx/telegram-web-proxy-manager/main/install.sh', text)
             self.assertIn('](docs/UPSTREAM.md)', text)
-        for filename in ('README_AR.md', 'README_FA.md', 'README_ZH_CN.md',
-                         'README_ES.md', 'README_TR.md'):
+        for filename in ('README.md', 'README.en.md', 'README_AR.md',
+                         'README_FA.md', 'README_ZH_CN.md', 'README_ES.md', 'README_TR.md'):
             text = (ROOT / filename).read_text()
-            self.assertIn('<h1 align="center"><img src="assets/branding/logo.png" alt="Telegram Web Proxy Manager" width="560"></h1>', text)
+            self.assertRegex(text, r'(?m)^# Telegram Web Proxy Manager — .+$')
+            language = 'ru' if filename == 'README.md' else 'en'
+            for name in ('hero', 'cover-site', 'telemt-updates'):
+                self.assertIn(f'](docs/assets/readme/{name}-{language}.webp)', text)
+        for language in ('ru', 'en'):
+            for name in ('hero', 'cover-site', 'telemt-updates'):
+                image = (ROOT / f'docs/assets/readme/{name}-{language}.webp').read_bytes()
+                self.assertEqual(image[:4], b'RIFF')
+                self.assertEqual(image[8:12], b'WEBP')
         logo = ROOT / 'assets/branding/logo.png'
         self.assertTrue(logo.is_file(), 'Upload assets/branding/logo.png before merging')
         self.assertEqual(logo.read_bytes()[:8], bytes((137, 80, 78, 71, 13, 10, 26, 10)))

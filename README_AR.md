@@ -2,36 +2,44 @@
 
 [🇷🇺 Русский](README.md) · [🇬🇧 English](README.en.md) · 🇪🇬 **العربية** · [🇮🇷 فارسی](README_FA.md) · [🇨🇳 简体中文](README_ZH_CN.md) · [🇪🇸 Español](README_ES.md) · [🇹🇷 Türkçe](README_TR.md)
 
-<h1 align="center"><img src="assets/branding/logo.png" alt="Telegram Web Proxy Manager" width="560"></h1>
+![Telegram Web Proxy Manager: بروكسي Telegram WEB على VPS باستخدام Telemt وHTTPS وNginx وSOCKS5 وموقع تمويه](docs/assets/readme/hero-en.webp)
 
-### بروكسي Telegram WEB خاص بك مع HTTPS وموقع تمويه متكامل
+# Telegram Web Proxy Manager — بروكسي Telegram WEB خاص بك على خادم Ubuntu VPS
 
 **TELEMT · NGINX · HTTPS · موقع تمويه · SOCKS5 · تحديثات آمنة**
 
 خادم VPS واحد، ونطاق مستقل، ورابط جاهز للاتصال عبر Telegram.
 
+[![تثبيت](https://img.shields.io/badge/%D8%AA%D8%AB%D8%A8%D9%8A%D8%AA-DC6250?style=for-the-badge)](#-البدء-السريع)
+[![تحديث](https://img.shields.io/badge/%D8%AA%D8%AD%D8%AF%D9%8A%D8%AB-268E9C?style=for-the-badge)](#-التحديثات-والصيانة)
+[![الوثائق](https://img.shields.io/badge/%D8%A7%D9%84%D9%88%D8%AB%D8%A7%D8%A6%D9%82-384F75?style=for-the-badge)](#-الوثائق)
+
 [![الفحوصات](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![الإصدار](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
+[![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)
 
-[📦 الإصدارات](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [❤️ دعم المشروع](#-دعم-التطوير) · [🐛 الإبلاغ عن مشكلة](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 التواصل](https://t.me/promsdev)
+[📦 الإصدارات](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ دعم المشروع](#-دعم-التطوير) · [🐛 الإبلاغ عن مشكلة](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 التواصل](https://t.me/promsdev)
 
 </div>
 
-**Telegram Web Proxy Manager (TWPM)** مدير مجاني لتثبيت بروكسي Telegram WEB خاص بك على خادم VPS وصيانته. يستخدم [Telemt](https://github.com/telemt/telemt) كمحرك للبروكسي، ويعتمد على Nginx لتوفير HTTPS وتوجيه الاتصالات حسب النطاق وعرض موقع التمويه. يضبط المدير المكوّنات اللازمة، ويستخرج شهادة Let's Encrypt، ويعرض رابطًا جاهزًا لإضافة البروكسي إلى Telegram.
+**Telegram Web Proxy Manager (TWPM)** أداة مجانية ومفتوحة المصدر لتثبيت بروكسي Telegram WEB خاص بك على خادم VPS يعمل بنظام Ubuntu وصيانته. تثبّت الأداة [Telemt](https://github.com/telemt/telemt)، وتتكامل مع Nginx الموجود بالفعل بإعداد توجيه مدعوم حسب النطاق، وتحصل على شهادة Let's Encrypt أو تعيد استخدام شهادة تم التحقق منها، وتنشئ موقع تمويه متكاملًا متعدد الصفحات. بعد نجاح التثبيت تحصل على رابط جاهز لإضافة البروكسي إلى Telegram.
 
-**أكثر من مجرد مُثبّت لـ Telemt:** تحصل كل عملية تثبيت جديدة على موقع أصلي متعدد الصفحات بتصميم مخصّص. يُستخدم Nginx الموجود بالفعل بدلًا من خادم ويب إضافي، مع إدارة البروكسي والشهادات والموقع ضمن تثبيت واحد.
+بدلًا من إعداد Telemt وHTTPS والموقع يدويًا، يمكنك إدارة البروكسي من قائمة واحدة في الطرفية. تتوفر تحديثات Telemt مع التحقق من الإصدار الجديد وإمكانية الرجوع إلى الإصدار السابق، والاتصال بخوادم Telegram مباشرة أو عبر SOCKS5 اختياري، وفحص الحالة وإزالة التثبيت المُدار.
 
-يُطوَّر **TWPM** و[**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) كمشروعين تابعين لـ xPROMSx مع مراعاة العمل المشترك. يمكن تشغيلهما على خادم VPS واحد ومشاركة Nginx مع استقلال إعدادات كل مشروع وشهاداته وخدماته. **يدعم TWPM أيضًا إعدادات Nginx المتوافقة الأخرى**؛ تثبيت 3X-UI ليس إلزاميًا.
+يمكن استخدام TWPM مع [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) أو [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite)، أو بشكل مستقل مع إعداد Nginx آخر مدعوم. يمكن للمشاريع مشاركة خادم VPS واحد مع الاحتفاظ بإدارة مستقلة لخدماتها وإعداداتها وبياناتها.
+
+> [!IMPORTANT]
+> **يجب أن يكون Nginx مثبتًا مسبقًا ومُعدًّا وفق تكوين stream/SNI مدعوم.** لا يثبّت TWPM برامج Nginx أو 3X-UI أو Xray. يلزم نطاق مستقل غير مستخدم.
 
 ## ✨ المزايا
 
-| | |
-| --- | --- |
-| **موقع تمويه متكامل**<br>ثلاثة مواضيع أصلية وصفحات متعددة وتنقّل فعلي ورسومات وتصميم مناسب للهواتف. | **تصميم خاص بكل تثبيت**<br>يُختار الاسم والألوان والنصوص والصور عند إنشاء الموقع. |
-| **HTTPS عبر Nginx**<br>نطاق مستقل، وشهادة Let's Encrypt، وتوجيه SNI، والعمل بجانب خدمات أخرى على TCP/443. | **التكامل مع 3X-UI AUTO NGINX**<br>تثبيت بروكسي Telegram أو فتحه من قائمة المشروع المرافق دون استبدال اتصالاته. |
-| **تحديثات Telemt آمنة**<br>اكتشاف الإصدارات الرسمية والتحقق من أصالتها وسلامة عملها مع الاحتفاظ بالإصدار السابق العامل. | **الحفاظ على التثبيت الحالي**<br>لا تُستبدل الإعدادات والمفاتيح والبيانات والشهادات والموقع أثناء الصيانة المعتادة. |
-| **اتصال مباشر أو SOCKS5**<br>اختيار طريقة وصول الخادم إلى Telegram عندما يكون الاتصال المباشر غير متاح. | **إدارة سهلة**<br>قائمة بالروسية والإنجليزية للتثبيت والتحديث والفحص والإصلاح وعرض الرابط والإزالة. |
+- **بروكسي Telegram WEB جاهز للاستخدام.** تضبط الأداة Telemt وHTTPS، وتعرض رابط الاتصال في Telegram بعد التثبيت.
+- **موقع تمويه متكامل.** ثلاثة مواضيع أصلية، وأسماء وألوان ونصوص ورسوم مخصّصة، وصفحات متعددة وتنقّل وتصميم مناسب للهواتف.
+- **نطاقك الخاص وNginx الموجود.** شهادة Let's Encrypt، وتوجيه SNI، والعمل إلى جانب خدمات أخرى على TCP/443.
+- **تحديثات دون إعادة التثبيت.** تتحقق Universal Update من الإصدار الرسمي لـ Telemt وتوافقه، مع آلية للرجوع إلى الإصدار السابق والحفاظ على البيانات والإعدادات والمفاتيح السرية والشهادات والموقع.
+- **اتصال مباشر أو SOCKS5.** يمكنك اختيار مسار اتصال VPS بخوادم Telegram؛ استخدام بروكسي وسيط اختياري حسب الحاجة.
+- **إدارة بسيطة.** قائمة طرفية بالروسية والإنجليزية للتثبيت والتحديث والفحص وإعادة تشغيل الخدمات بعد التحقق منها وعرض الرابط والإزالة.
 
 <a id="quick-start"></a>
 
@@ -43,6 +51,8 @@
 > يجب أن يكون نطاق بروكسي Telegram **غير مستخدم**. لا تستخدم نطاق لوحة 3X-UI أو REALITY أو Vision أو موقع آخر موجود على Nginx.
 
 **إذا كان 3X-UI AUTO NGINX مثبتًا بالفعل**، فافتح قائمته الرئيسية واختر **4 — Telegram Web Proxy Manager**. يمكنك تثبيت TWPM أو تشغيل النسخة المثبتة من هناك.
+
+**إذا كان XRAY AUTO LITE مثبتًا بالفعل**، اختر **3 — Telegram Web Proxy Manager** من قائمته على إصدار Ubuntu مدعوم.
 
 **للتثبيت المستقل** على VPS يحتوي على Nginx مدعوم، نفّذ بصلاحيات root:
 
@@ -79,6 +89,8 @@ telegram-web-proxy-manager
 
 ## 🌐 مواقع التمويه وNginx
 
+![موقع تمويه متكامل: ثلاثة مواضيع أصلية و11 ملفًا محليًا وتصميم مناسب للهواتف](docs/assets/readme/cover-site-en.webp)
+
 **موقع متكامل بدلًا من صفحة افتراضية بسيطة.** ينشئ TWPM تلقائيًا أحد التصاميم الأصلية الثلاثة عند التثبيت الجديد:
 
 - **Botanical Journal** — مجلة عن النباتات.
@@ -100,25 +112,31 @@ telegram-web-proxy-manager
 
 **تُدعم إعدادات Nginx الأخرى** إذا كانت مطابقة لأنماط stream/SNI المعروفة لدى TWPM، بما فيها بعض الإعدادات ذات ملفات `include` المنفصلة. لا يعيد المدير تهيئة إعدادات Nginx التعسفية؛ بل يرفض بأمان الإعدادات غير المدعومة أو المتعارضة. [المتطلبات التقنية](docs/OPERATIONS.md#nginx-requirements).
 
+يدعم TWPM أيضًا [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) عند استخدام إعداد Nginx متوافق وعلى نظام Ubuntu مدعوم.
+
 > [!IMPORTANT]
 > يدعم TWPM نظامي **Ubuntu 24.04 و26.04**. دعم Debian في 3X-UI AUTO NGINX لا يعني أن Telegram Web Proxy Manager يدعم Debian.
 
 ## 🔄 التحديثات والصيانة
 
+![تحديثات Telemt: التحقق من الإصدارات الرسمية وإمكانية الرجوع إلى الإصدار السابق](docs/assets/readme/telemt-updates-en.webp)
+
 عند التثبيت لأول مرة، يثبّت المدير إصدارًا موثوقًا منه من Telemt. تبحث **Universal Update** بصورة مستقلة عن أحدث إصدار رسمي مستقر ومتوافق وتتحقق منه قبل تفعيله. وعند فشل التحديث، تتوفر آلية للعودة إلى الإصدار السابق العامل مع الحفاظ على الحالة والبيانات.
 
 تحديث **TWPM نفسه** وتحديث **Telemt** عمليتان منفصلتان. لا تعيد الصيانة المعتادة إنشاء الموقع أو ضبط المفاتيح السرية أو نقل التثبيتات القديمة إلى إعداد جديد دون موافقة.
 
-يمكن فحص الحالة من القائمة، وتتوفر وظيفة إصلاح للتثبيتات المدعومة عند الحاجة. لا تؤثر الإزالة إلا على العناصر التي ثبت أنها تابعة للمدير، ويتطلب حذف الشهادات تأكيدًا منفصلًا.
+يمكنك فحص حالة التثبيت من القائمة أو إعادة تشغيل الخدمات عند الحاجة بعد التحقق من إعداداتها. لا تعيد هذه الوظيفة إنشاء الإعدادات غير المعروفة أو المعدّلة تلقائيًا. لا تؤثر الإزالة إلا على العناصر التي ثبت أنها تابعة للمدير، ويتطلب حذف الشهادات تأكيدًا منفصلًا.
 
 ## ⚙️ المتطلبات والاختبارات
 
 - **النظام:** Ubuntu 24.04 / 26.04، ومعمارية x86_64 أو ARM64، وصلاحيات root وخدمة systemd.
 - **الشبكة:** نطاق أو نطاق فرعي مستقل، وسجل DNS A صحيح، وإتاحة منافذ TCP المطلوبة.
-- **Nginx:** إعداد stream/SNI مدعوم وموجود مسبقًا. لا يثبّت المدير Nginx أو 3X-UI أو Xray ولا يغيّر قواعد جدار الحماية.
+- **Nginx:** إعداد stream/SNI مدعوم وموجود مسبقًا. لا يثبّت المدير Nginx أو 3X-UI أو Xray ولا يدير سياسة جدار الحماية العامة للنظام؛ يستخدم Telemt آلياته الخاصة بـ conntrack وجدار الحماية.
 - **Telemt:** يثبّته TWPM؛ ويستخدم التثبيت الجديد الإصدار الأساسي الموثوق **3.5.16**، بينما تعمل Universal Update بصورة مستقلة.
 
 يخضع المشروع لاختبارات تلقائية وتكاملية على إصدارات Ubuntu المدعومة، بما فيها اختبارات فعلية لـ Nginx وTelemt. تتطلب إعدادات Nginx غير القياسية فحص توافق مستقلًا. [نطاق الاختبارات وحدودها](docs/CI-COVERAGE.md).
+
+نجاح فحص HTTPS أو WEB يؤكد السيناريو الذي تم اختباره فقط، ولا يضمن مقاومة الحجب أو الفحص العميق للحزم (DPI).
 
 ## 📖 الوثائق
 

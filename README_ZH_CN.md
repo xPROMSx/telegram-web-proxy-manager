@@ -2,36 +2,44 @@
 
 [🇷🇺 Русский](README.md) · [🇬🇧 English](README.en.md) · [🇪🇬 العربية](README_AR.md) · [🇮🇷 فارسی](README_FA.md) · 🇨🇳 **简体中文** · [🇪🇸 Español](README_ES.md) · [🇹🇷 Türkçe](README_TR.md)
 
-<h1 align="center"><img src="assets/branding/logo.png" alt="Telegram Web Proxy Manager" width="560"></h1>
+![Telegram Web Proxy Manager：在 VPS 上部署自己的 Telegram WEB 代理，使用 Telemt、HTTPS、Nginx、SOCKS5 和伪装网站](docs/assets/readme/hero-en.webp)
 
-### 在自己的 VPS 上部署支持 HTTPS 和完整伪装网站的 Telegram WEB 代理
+# Telegram Web Proxy Manager — 在 Ubuntu VPS 上部署自己的 Telegram WEB 代理
 
 **TELEMT · NGINX · HTTPS · 伪装网站 · SOCKS5 · 安全更新**
 
 一台 VPS、一个独立域名，以及可直接添加到 Telegram 的连接链接。
 
+[![安装](https://img.shields.io/badge/%E5%AE%89%E8%A3%85-DC6250?style=for-the-badge)](#-快速开始)
+[![更新](https://img.shields.io/badge/%E6%9B%B4%E6%96%B0-268E9C?style=for-the-badge)](#-更新与维护)
+[![文档](https://img.shields.io/badge/%E6%96%87%E6%A1%A3-384F75?style=for-the-badge)](#-文档)
+
 [![检查](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![版本发布](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
+[![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)
 
-[📦 版本发布](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [❤️ 支持项目](#-支持项目开发) · [🐛 反馈问题](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 交流反馈](https://t.me/promsdev)
+[📦 版本发布](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ 支持项目](#-支持项目开发) · [🐛 反馈问题](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 交流反馈](https://t.me/promsdev)
 
 </div>
 
-**Telegram Web Proxy Manager (TWPM)** 是一款免费的 VPS Telegram WEB 代理安装与维护工具。它以 [Telemt](https://github.com/telemt/telemt) 为代理核心，通过 Nginx 提供 HTTPS、按域名路由和伪装网站。管理器负责配置必要组件、申请 Let's Encrypt 证书，并生成可直接添加到 Telegram 的连接链接。
+**Telegram Web Proxy Manager (TWPM)** 是一款免费的开源工具，用于在 Ubuntu VPS 上安装和维护自己的 Telegram WEB 代理。它会安装 [Telemt](https://github.com/telemt/telemt)，利用现有 Nginx 中受支持的域名路由配置，申请或重复使用经过验证的 Let's Encrypt 证书，并创建完整的多页面伪装网站。安装成功后，你将获得可直接添加到 Telegram 的代理连接链接。
 
-**不仅仅是 Telemt 安装脚本：** 每次全新安装都会创建一个经过个性化设计的原创多页面网站。网站直接使用现有 Nginx，无需额外部署 Web 服务器；代理、证书与网站统一纳入管理。
+无需手动配置 Telemt、HTTPS 和网站，只需通过一个终端菜单即可管理代理。你可以更新 Telemt（验证新版本，并支持回退）、直接连接 Telegram 服务器或使用可选的 SOCKS5 上游代理、检查状态以及卸载受管理的安装。
 
-TWPM 和 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) 是 xPROMSx 旗下两个为协同运行而开发的项目。它们可以在同一台 VPS 上共享 Nginx，同时独立管理各自的设置、证书和服务。**TWPM 也支持其他符合要求的 Nginx 配置**，无需强制安装 3X-UI。
+TWPM 可与 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx)、[**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) 搭配使用，也可独立运行在其他受支持的 Nginx 配置上。各项目可以共享一台 VPS，同时独立管理各自的服务、设置和数据。
+
+> [!IMPORTANT]
+> **必须事先安装 Nginx，并使用受支持的 stream/SNI 配置。** TWPM 不会安装 Nginx、3X-UI 或 Xray。需要一个独立且未被占用的域名。
 
 ## ✨ 主要功能
 
-| | |
-| --- | --- |
-| **完整的伪装网站**<br>三种原创主题、多页面、可用的导航、插图以及适配手机的界面。 | **每次安装都有独特外观**<br>创建网站时自动选择名称、配色、文字和图片。 |
-| **通过 Nginx 提供 HTTPS**<br>独立域名、Let's Encrypt、SNI 路由，并可与其他服务共享 TCP/443。 | **集成 3X-UI AUTO NGINX**<br>可从配套项目的菜单安装或启动 Telegram 代理，不替换原有连接。 |
-| **安全更新 Telemt**<br>发现官方版本、验证来源与运行状态，并保留上一正常版本。 | **保留现有安装**<br>日常维护不会替换设置、密钥、数据、证书和网站。 |
-| **直连或 SOCKS5**<br>当 VPS 无法直连 Telegram 时，可选择经由代理访问。 | **简单管理**<br>提供英语和俄语菜单，可安装、更新、检查、修复、查看链接及卸载。 |
+- **即装即用的 Telegram WEB 代理。** TWPM 配置 Telemt 和 HTTPS，并在安装完成后显示 Telegram 连接链接。
+- **完整的伪装网站。** 三种原创主题，个性化名称、配色、文字和插图，多页面、导航以及适配手机的设计。
+- **自己的域名与现有 Nginx。** Let's Encrypt 证书、SNI 路由，可与其他服务共享 TCP/443。
+- **无需重装即可更新。** Universal Update 验证 Telemt 官方版本及兼容性，并提供旨在保留数据、设置、密钥、证书和网站的回退机制。
+- **直连或 SOCKS5。** 选择 VPS 访问 Telegram 服务器的方式，仅在需要时使用上游代理。
+- **简单管理。** 提供俄语和英语终端菜单，可安装、更新、检查、验证配置后重启服务、查看连接链接及卸载。
 
 <a id="quick-start"></a>
 
@@ -43,6 +51,8 @@ TWPM 和 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) 是
 > Telegram 代理域名必须**尚未被使用**。不要复用 3X-UI 面板、REALITY、Vision 或现有 Nginx 网站的域名。
 
 **如果已经安装了 3X-UI AUTO NGINX**，打开其主菜单，选择 **4 — Telegram Web Proxy Manager**，即可安装 TWPM 或启动已安装的管理器。
+
+**如果已经安装了 XRAY AUTO LITE**，请在受支持的 Ubuntu 系统中打开其菜单并选择 **3 — Telegram Web Proxy Manager**。
 
 **如果独立安装**，请在已配置受支持 Nginx 的 VPS 上以 root 身份执行：
 
@@ -79,6 +89,8 @@ telegram-web-proxy-manager
 
 ## 🌐 伪装网站与 Nginx
 
+![完整的伪装网站：三种原创主题、11 个本地文件和适配移动设备的设计](docs/assets/readme/cover-site-en.webp)
+
 **不再是简单的占位页面，而是完整的网站。** 每次全新安装都会自动创建以下三种原创设计之一：
 
 - **Botanical Journal** — 植物主题杂志。
@@ -100,25 +112,31 @@ telegram-web-proxy-manager
 
 **其他 Nginx 配置也可使用**，前提是符合 TWPM 已知的 stream/SNI 布局，包括部分使用独立 `include` 文件的布局。管理器不会自动改造任意 Nginx 配置；遇到未知或冲突的布局时会安全拒绝。参见[技术要求](docs/OPERATIONS.md#nginx-requirements)。
 
+TWPM 也支持在受支持的 Ubuntu 系统和兼容的 Nginx 配置下与 [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) 一同运行。
+
 > [!IMPORTANT]
 > TWPM 仅支持 **Ubuntu 24.04 和 26.04**。3X-UI AUTO NGINX 支持 Debian，并不代表 Telegram Web Proxy Manager 也支持 Debian。
 
 ## 🔄 更新与维护
 
+![Telemt 更新：验证官方版本，并可回退到先前版本](docs/assets/readme/telemt-updates-en.webp)
+
 首次安装时，管理器会部署经过验证的 Telemt 版本。**Universal Update** 独立查找最新的官方稳定兼容版本，并在切换前进行验证。更新失败时提供恢复上一个正常版本和保留数据状态的机制。
 
 更新 **TWPM 管理器本身**与更新 **Telemt 核心**是不同操作。日常维护不会重新生成网站、重置密钥，也不会未经同意将旧安装迁移到新布局。
 
-可从菜单检查运行状态，必要时对受支持的安装执行修复。卸载只清理已确认属于管理器的对象；删除证书需要单独确认。
+可通过菜单检查安装状态，并在需要时验证配置后重启服务。该功能不会自动重建未知或已修改的配置。卸载只清理已确认属于管理器的对象；删除证书需要单独确认。
 
 ## ⚙️ 系统要求与测试
 
 - **系统：** Ubuntu 24.04 / 26.04，x86_64 或 ARM64，root 权限及 systemd。
 - **网络：** 独立域名或子域名、正确的 DNS A 记录以及所需 TCP 端口可访问。
-- **Nginx：** 已存在且受支持的 stream/SNI 配置。管理器不会安装 Nginx、3X-UI 或 Xray，也不会修改系统防火墙规则。
+- **Nginx：** 已存在且受支持的 stream/SNI 配置。管理器不会安装 Nginx、3X-UI 或 Xray，也不会管理主机的全局防火墙策略；Telemt 使用自身的 conntrack 和防火墙机制。
 - **Telemt：** 由 TWPM 安装；全新安装使用经过验证的基准版本 **3.5.16**，Universal Update 独立运行。
 
 项目在受支持的 Ubuntu 版本上进行自动化和集成测试，包括真实的 Nginx 与 Telemt 测试。非标准 Nginx 配置需要单独验证兼容性。[测试范围与限制](docs/CI-COVERAGE.md)。
+
+HTTPS 或 WEB 检查成功仅能确认已测试的场景，不保证能够抵御封锁或深度包检测（DPI）。
 
 ## 📖 文档
 
