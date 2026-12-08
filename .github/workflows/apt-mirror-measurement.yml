@@ -45,11 +45,15 @@ jobs:
             awk -v archive="$archive" -v security="$security" '
               BEGIN { RS=""; ORS="\n\n" }
               {
-                uri = ($0 ~ /(^|\n)Suites:[^\n]*-security/) ? security : archive
-                if (!sub(/(^|\n)URIs:[^\n]+/, "\nURIs: " uri)) exit 1
+                uri = ($0 ~ /(^|\n)Suites:[ \t]+[a-z]+-security[ \t]*(\n|$)/) ? security : archive
+                sub(/(^|\n)URIs:[^\n]+/, "\nURIs: " uri)
                 print
               }
             ' "$sources" > "$sources.tmp"
+            if cmp -s "$sources.tmp" "$sources" || ! rg -q "^URIs: $archive" "$sources.tmp"; then
+              printf 'No Ubuntu archive URI was rewritten for %s\n' "$variant" >&2
+              exit 1
+            fi
             mv "$sources.tmp" "$sources"
           done
           order=(primary canonical kernel)
