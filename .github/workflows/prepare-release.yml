@@ -1,0 +1,135 @@
+name: Prepare Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable release tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-manager-release
+  cancel-in-progress: false
+
+jobs:
+  require-main:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require official main
+        run: |
+          if [[ $GITHUB_REPOSITORY != xPROMSx/telegram-web-proxy-manager || $GITHUB_REF != refs/heads/main ]]; then
+            echo 'Prepare Release requires xPROMSx/telegram-web-proxy-manager refs/heads/main' >&2
+            exit 1
+          fi
+
+  prepare:
+    needs: require-main
+    if: github.repository == 'xPROMSx/telegram-web-proxy-manager' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create and verify the draft and its assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          stage='validate checkout, version and source pair'
+          tag_created=no
+          release_id=''
+          uploaded=0
+          trap 'printf "Preparation stopped at: %s. Ref: %s. Commit: %s. Tag confirmed created: %s. Draft ID: %s. Uploads confirmed: %s. Inspect remote state before retrying.\n" \
+            "$stage" "${tag_ref:-unconfirmed}" "$GITHUB_SHA" "$tag_created" "${release_id:-unconfirmed}" "$uploaded" >&2' ERR
+
+          repo="repos/$GITHUB_REPOSITORY"
+          require_current_main() {
+            [[ $(git rev-parse HEAD) == "$GITHUB_SHA" &&
+               $(git ls-remote origin refs/heads/main) == "$GITHUB_SHA"$'\t'refs/heads/main ]]
+          }
+          require_current_main
+          python3 tools/prepare_release.py "$RELEASE_TAG" "$GITHUB_SHA" --check-source
+
+          stage='confirm tag and release are absent'
+          tag_ref="refs/tags/$RELEASE_TAG"
+          existing_tag=$(git ls-remote origin "$tag_ref")
+          [[ -z $existing_tag ]]
+          # List with write access so existing drafts are detected as well.
+          gh api --paginate "$repo/releases?per_page=100" >"$work/releases.json"
+          jq -e -s --arg tag "$RELEASE_TAG" \
+            'length > 0 and all(.[]; type == "array" and all(.[]; .tag_name != $tag))' "$work/releases.json" >/dev/null
+
+          stage='create tag on unchanged main'
+          require_current_main
+          gh api --method POST "$repo/git/refs" -f ref="$tag_ref" -f sha="$GITHUB_SHA" >/dev/null
+          tag_created=yes
+
+          verify_tag() {
+            [[ $(git ls-remote origin "$tag_ref") == "$GITHUB_SHA"$'\t'"$tag_ref" ]]
+          }
+          stage='verify tag and build release assets'
+          verify_tag
+          require_current_main
+          git fetch --no-tags origin "$tag_ref:$tag_ref"
+          python3 tools/prepare_release.py "$RELEASE_TAG" "$GITHUB_SHA" --output "$work/assets"
+
+          stage='create draft release with empty notes'
+          require_current_main
+          verify_tag
+          gh api --method POST "$repo/releases" \
+            -f tag_name="$RELEASE_TAG" -f name="$RELEASE_TAG" -f body='' -f target_commitish="$GITHUB_SHA" \
+            -F draft=true -F prerelease=false -F generate_release_notes=false >"$work/created.json"
+          release_id=$(jq -er '.id | select(type == "number" and . > 0 and floor == .)' "$work/created.json")
+          verify_draft() {
+            jq -e --argjson id "$release_id" --arg tag "$RELEASE_TAG" --arg sha "$GITHUB_SHA" '
+              select(.id == $id and .tag_name == $tag and .target_commitish == $sha
+                     and .draft == true and .prerelease == false and (.body // "") == "")' "$1"
+          }
+          stage='verify newly created draft metadata'
+          verify_draft "$work/created.json" >/dev/null
+
+          paths=("$work/assets/"*)
+          for path in "${paths[@]}"; do
+            stage="upload ${path##*/} to draft $release_id"
+            require_current_main
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error \
+              --header @- -H 'Content-Type: application/octet-stream' --data-binary "@$path" \
+              "https://uploads.github.com/$repo/releases/$release_id/assets?name=${path##*/}" \
+              <<<"Authorization: Bearer $GH_TOKEN" >/dev/null
+            uploaded=$((uploaded + 1))
+          done
+
+          stage='verify draft metadata and exact asset set'
+          gh api "$repo/releases/$release_id" >"$work/draft.json"
+          verify_draft "$work/draft.json" | jq -er '
+            .assets
+            | select(map(.name) | sort == ["SHA256SUMS", "safety.py", "telemt-web-manager.sh"])
+            | select((map(.id) | unique | length) == length)
+            | .[] | select(.state == "uploaded" and (.id | type == "number" and . > 0 and floor == .))
+            | [.name, .id] | @tsv' >"$work/asset-ids"
+          [[ $(wc -l <"$work/asset-ids") == 3 ]]
+
+          mkdir "$work/downloaded"
+          while IFS=$'\t' read -r name asset_id; do
+            stage="download and compare $name from draft $release_id"
+            gh api -H 'Accept: application/octet-stream' "$repo/releases/assets/$asset_id" >"$work/downloaded/$name"
+            cmp "$work/assets/$name" "$work/downloaded/$name"
+          done <"$work/asset-ids"
+          stage='verify downloaded checksums and final main/tag'
+          (cd "$work/downloaded" && sha256sum --check --strict SHA256SUMS)
+          require_current_main
+          verify_tag
+          printf 'Draft %s (release ID %s) verified against %s with %s byte-identical assets.\n' \
+            "$RELEASE_TAG" "$release_id" "$GITHUB_SHA" "$uploaded"

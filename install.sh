@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install only the manager program pair from one verified official commit.
+# Install only the verified manager program pair from an official release.
 set +x
 set -Eeuo pipefail
 umask 077
@@ -12,6 +12,7 @@ BOOTSTRAP_LOCK=/run/lock/telemt-web-manager.lock
 MANAGER_STATE=/var/lib/telemt-web-manager
 MANAGER_SYSTEMD_ROOT=/etc/systemd/system
 BOOTSTRAP_TMP='' MANAGER_TAG='' MANAGER_COMMIT='' MANAGER_VERSION='' VERSION='' NO_START=0
+readonly BOOTSTRAP_DOWNLOAD_LIMIT=8388608
 readonly PRIMARY_MANAGER_REPO=xPROMSx/telegram-web-proxy-manager
 readonly LEGACY_MANAGER_REPO=xPROMSx/telemt-web-manager
 MANAGER_REPO=$LEGACY_MANAGER_REPO
@@ -19,7 +20,7 @@ MANAGER_REPO=$LEGACY_MANAGER_REPO
 bootstrap_die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 bootstrap_download() {
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fLsS \
-        --connect-timeout 10 --max-time 60 --max-filesize 8388608 --retry 2 "$1" -o "$2" || return 1
+        --connect-timeout 10 --max-time 60 --max-filesize "$BOOTSTRAP_DOWNLOAD_LIMIT" --retry 2 "$1" -o "$2" || return 1
     [[ -s $2 ]]
 }
 
@@ -114,45 +115,39 @@ def manager_version(path):
 PY
 }
 
-resolve_manager_source() {
-    if [[ -n $VERSION ]]; then resolve_manager_release; return; fi
-    bootstrap_download "https://api.github.com/repos/$MANAGER_REPO/git/ref/heads/main" "$BOOTSTRAP_TMP/ref.json" || bootstrap_die 'Manager main metadata unavailable'
-    MANAGER_COMMIT=$({ bootstrap_version_code; cat <<'PYMAIN'
-import sys
-value = load_metadata(sys.argv[1])
-if not isinstance(value, dict) or value.get('ref') != 'refs/heads/main': sys.exit(1)
-obj = value.get('object')
-if (not isinstance(obj, dict) or obj.get('type') != 'commit'
-        or not isinstance(obj.get('sha'), str) or not re.fullmatch('[0-9a-f]{40}', obj['sha'])):
-    sys.exit(1)
-print(obj['sha'])
-PYMAIN
-    } | python3 - "$BOOTSTRAP_TMP/ref.json") || bootstrap_die 'Invalid manager main commit'
-}
-
 resolve_manager_release() {
-    local sha kind depth
-    [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]] || bootstrap_die 'Expected a published version tag, e.g. v1.1.2'
-    { bootstrap_version_code; cat <<'PYTAG'
+    local sha kind depth endpoint=latest
+    if [[ -n $VERSION ]]; then
+        [[ $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]] || bootstrap_die 'Expected a published version tag, e.g. v1.3.6'
+        { bootstrap_version_code; cat <<'PYTAG'
 import sys
 version_key(sys.argv[1][1:])
 PYTAG
-    } | python3 - "$VERSION" || bootstrap_die 'Expected a published SemVer tag'
-    bootstrap_download "https://api.github.com/repos/$MANAGER_REPO/releases/tags/$VERSION" "$BOOTSTRAP_TMP/release.json" || bootstrap_die 'Manager release metadata unavailable'
+        } | python3 - "$VERSION" || bootstrap_die 'Expected a published SemVer tag'
+        endpoint=tags/$VERSION
+    fi
+    bootstrap_download "https://api.github.com/repos/$MANAGER_REPO/releases/$endpoint" "$BOOTSTRAP_TMP/release.json" || bootstrap_die "Manager release metadata unavailable: $endpoint"
     MANAGER_TAG=$({ bootstrap_version_code; cat <<'PYRELEASE'
 import datetime, sys
 value = load_metadata(sys.argv[1])
-tag, repository = sys.argv[2:]
-if (not isinstance(value, dict) or value.get('draft') is not False
-        or not isinstance(value.get('prerelease'), bool) or value.get('tag_name') != tag
-        or value.get('html_url') != 'https://github.com/' + repository + '/releases/tag/' + tag):
+explicit, repository = sys.argv[2:]
+if not isinstance(value, dict): sys.exit(1)
+tag, release_id = value.get('tag_name'), value.get('id')
+if not isinstance(tag, str) or not tag.startswith('v'): sys.exit(1)
+version_key(tag[1:])
+if (type(release_id) is not int or release_id <= 0
+        or value.get('url') != f'https://api.github.com/repos/{repository}/releases/{release_id}'
+        or value.get('draft') is not False or type(value.get('prerelease')) is not bool
+        or (explicit and tag != explicit)
+        or (not explicit and (value['prerelease'] or '-' in tag or '+' in tag))
+        or value.get('html_url') != f'https://github.com/{repository}/releases/tag/{tag}'):
     sys.exit(1)
 published = value.get('published_at')
 if not isinstance(published, str) or datetime.datetime.fromisoformat(published.replace('Z', '+00:00')).tzinfo is None:
     sys.exit(1)
 print(tag)
 PYRELEASE
-    } | python3 - "$BOOTSTRAP_TMP/release.json" "$VERSION" "$MANAGER_REPO") || bootstrap_die 'Invalid published manager release'
+    } | python3 - "$BOOTSTRAP_TMP/release.json" "$VERSION" "$MANAGER_REPO") || bootstrap_die "Invalid published manager release metadata: $endpoint"
     bootstrap_download "https://api.github.com/repos/$MANAGER_REPO/git/ref/tags/$MANAGER_TAG" "$BOOTSTRAP_TMP/ref.json" || bootstrap_die 'Published manager tag unavailable'
     for ((depth=0; depth<5; depth++)); do
         local object
@@ -174,6 +169,70 @@ PY
         bootstrap_download "https://api.github.com/repos/$MANAGER_REPO/git/tags/$sha" "$BOOTSTRAP_TMP/ref.json" || bootstrap_die 'Annotated manager tag unavailable'
     done
     bootstrap_die 'Manager tag does not resolve to one commit'
+}
+
+download_manager_pair() {
+    local manifest name size digest base
+    manifest=$({ bootstrap_version_code; cat <<'PYASSETS'
+import sys
+path, repository, tag, explicit, limit = sys.argv[1:]
+assets = load_metadata(path).get('assets')
+# Only a fully assetless, explicitly requested historical release can use raw
+# sources. GitHub's release endpoint represents zero assets as an empty list.
+if assets == [] and explicit and version_key(tag[1:])[0] < version_key('1.3.6')[0]:
+    sys.exit(0)
+expected = {'SHA256SUMS', 'telemt-web-manager.sh', 'safety.py'}
+if not isinstance(assets, list) or len(assets) != len(expected):
+    sys.exit('Invalid manager release asset count (expected SHA256SUMS and both program files)')
+ids = set()
+for asset in assets:
+    if not isinstance(asset, dict): sys.exit('Invalid manager release asset object')
+    name = asset.get('name')
+    if not isinstance(name, str) or name not in expected:
+        sys.exit('Unexpected or duplicate manager release asset name')
+    expected.remove(name)
+    asset_id, size, digest = (asset.get(k) for k in ('id', 'size', 'digest'))
+    if type(asset_id) is not int or asset_id <= 0 or asset_id in ids:
+        sys.exit(f'Invalid or duplicate release asset ID: {name}')
+    ids.add(asset_id)
+    if type(size) is not int or not 0 < size <= int(limit):
+        sys.exit(f'Invalid release asset size: {name}')
+    if asset.get('browser_download_url') != f'https://github.com/{repository}/releases/download/{tag}/{name}':
+        sys.exit(f'Invalid release asset URL: {name}')
+    if digest is not None and (not isinstance(digest, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', digest)):
+        sys.exit(f'Invalid release asset digest: {name}')
+    print(name, size, digest[7:] if digest else '-')
+PYASSETS
+    } | python3 - "$BOOTSTRAP_TMP/release.json" "$MANAGER_REPO" "$MANAGER_TAG" "$VERSION" "$BOOTSTRAP_DOWNLOAD_LIMIT") || return 1
+    if [[ -z $manifest ]]; then
+        base="https://raw.githubusercontent.com/$MANAGER_REPO/$MANAGER_COMMIT"
+        bootstrap_download "$base/telemt-web-manager.sh" "$BOOTSTRAP_TMP/telemt-web-manager.sh" || bootstrap_die 'Manager shell download failed/empty'
+        bootstrap_download "$base/lib/safety.py" "$BOOTSTRAP_TMP/safety.py" || bootstrap_die 'Manager helper download failed/empty'
+        return
+    fi
+    base="https://github.com/$MANAGER_REPO/releases/download/$MANAGER_TAG"
+    while read -r name size digest; do
+        bootstrap_download "$base/$name" "$BOOTSTRAP_TMP/$name" || bootstrap_die "Manager release asset download failed: $name"
+        [[ $(wc -c <"$BOOTSTRAP_TMP/$name") == "$size" ]] || bootstrap_die "Manager release asset size mismatch: $name"
+        if [[ $digest != - ]]; then
+            printf '%s  %s\n' "$digest" "$name" | (
+                cd -- "$BOOTSTRAP_TMP" && sha256sum --check --status
+            ) || bootstrap_die "Manager release asset digest mismatch: $name"
+        fi
+    done <<<"$manifest"
+    (
+        cd -- "$BOOTSTRAP_TMP"
+        python3 - <<'PYSUM' || bootstrap_die 'Invalid manager release SHA256SUMS records'
+import re
+from pathlib import Path
+
+names = re.fullmatch(rb'[0-9a-f]{64}  (telemt-web-manager\.sh|safety\.py)\n'
+                     rb'[0-9a-f]{64}  (telemt-web-manager\.sh|safety\.py)\n',
+                     Path('SHA256SUMS').read_bytes())
+if names is None or names[1] == names[2]: raise SystemExit(1)
+PYSUM
+        sha256sum --check --strict --quiet SHA256SUMS || bootstrap_die 'Manager release SHA256SUMS verification failed'
+    )
 }
 
 validate_manager_pair() {
@@ -211,7 +270,6 @@ import ast, ctypes, datetime, fcntl, hashlib, json, os, re, shutil, signal, stat
 from pathlib import Path
 source, dest, launcher, lock = map(Path, sys.argv[1:5])
 explicit, state_path, systemd_path, canonical_path = sys.argv[5:]
-candidate_version = manager_version(source / 'telemt-web-manager.sh')
 canonical = Path(canonical_path)
 launchers = (launcher, canonical)
 if launcher == canonical: raise ValueError('Launcher paths must be distinct')
@@ -511,9 +569,15 @@ try:
                 if stat.S_IMODE(target.stat().st_mode) != 0o755 or target.stat().st_gid != 0:
                     raise ValueError('Existing launcher mode requires manual review')
             else: missing_launchers.append(target)
+        candidate_version = manager_version(source / 'telemt-web-manager.sh')
         if had_pair:
             installed = manager_version(dest / 'telemt-web-manager.sh')
-            if not explicit and version_key(candidate_version) < version_key(installed):
+            candidate_key, installed_key = version_key(candidate_version), version_key(installed)
+            if candidate_key[0][0] != installed_key[0][0]:
+                raise ValueError(f'Installed manager {installed}; selected {candidate_version}; cross-major update refused. '
+                                 'Use the supported uninstall procedure and perform a clean installation. '
+                                 'Telemt DATA, the old secret and the old connection link do not migrate across major versions.')
+            if not explicit and candidate_key < installed_key:
                 raise ValueError(f'Installed manager {installed}; automatically selected {candidate_version}; '
                                  'automatic downgrade refused. Use --version for an intentional published version.')
         # All validation and downgrade checks precede installation staging/commit files.
@@ -581,18 +645,17 @@ bootstrap_main() {
         esac
     done
     local tool
-    for tool in bash curl python3 mktemp rm; do command -v "$tool" >/dev/null || bootstrap_die "Missing dependency: $tool"; done
+    for tool in bash curl python3 mktemp rm wc sha256sum; do command -v "$tool" >/dev/null || bootstrap_die "Missing dependency: $tool"; done
     python3 -c 'import sys; sys.exit(sys.version_info < (3,11))' || bootstrap_die 'Python 3.11+ required'
     BOOTSTRAP_TMP=$(mktemp -d)
     trap 'rm -rf -- "$BOOTSTRAP_TMP"' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
     resolve_manager_repository
-    resolve_manager_source
-    local base="https://raw.githubusercontent.com/$MANAGER_REPO/$MANAGER_COMMIT"
-    bootstrap_download "$base/telemt-web-manager.sh" "$BOOTSTRAP_TMP/telemt-web-manager.sh" || bootstrap_die 'Manager shell download failed/empty'
-    bootstrap_download "$base/lib/safety.py" "$BOOTSTRAP_TMP/safety.py" || bootstrap_die 'Manager helper download failed/empty'
+    resolve_manager_release
+    download_manager_pair || return 1
     validate_manager_pair || bootstrap_die 'Invalid manager Python/Bash syntax'
+    [[ v$MANAGER_VERSION == "$MANAGER_TAG" ]] || bootstrap_die "Manager pair version $MANAGER_VERSION does not match release tag $MANAGER_TAG"
     commit_manager_pair || bootstrap_die 'Manager installation transaction failed; review the error above'
     printf 'Installed manager %s (%s). Run: telegram-web-proxy-manager\n' "$MANAGER_VERSION" "$MANAGER_COMMIT"
     rm -rf -- "$BOOTSTRAP_TMP"; BOOTSTRAP_TMP=''

@@ -8,12 +8,16 @@ SANDBOX=$(mktemp -d)
 trap 'rm -rf -- "$SANDBOX"' EXIT
 if [[ ${1:-} == --release-tag ]]; then
     (( $# == 2 )) || bootstrap_die 'Usage: tests/bootstrap_versions.sh --release-tag vX.Y.Z'
-    BOOTSTRAP_TMP=$SANDBOX
-    cp telemt-web-manager.sh "$SANDBOX/telemt-web-manager.sh"
-    cp lib/safety.py "$SANDBOX/safety.py"
-    validate_manager_pair
-    [[ $2 == "v$MANAGER_VERSION" ]] || bootstrap_die 'Release target does not match manager Bash/Python version'
-    printf 'ok - release target %s matches source pair\n' "$2"
+    if [[ ! $2 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+        bootstrap_die 'Expected a stable release tag vMAJOR.MINOR.PATCH'
+    fi
+    commit=$(git rev-parse --verify "refs/tags/$2^{commit}") || bootstrap_die "Release tag $2 does not exist"
+    python3 tools/prepare_release.py "$2" "$commit" --output "$SANDBOX/assets"
+    (
+        cd -- "$SANDBOX/assets"
+        sha256sum --check --strict SHA256SUMS
+    )
+    printf 'ok - release %s built and verified from tag commit %s\n' "$2" "$commit"
     exit 0
 fi
 { bootstrap_version_code; cat <<'PY'
@@ -45,7 +49,7 @@ prefix = '\n'.join(Path('telemt-web-manager.sh').read_text().split('\n')[:6]) + 
 script.write_text(prefix+'readonly SCRIPT_VERSION=0.1.1\ntouch '+str(marker)+'\n')
 assert manager_version(script) == '0.1.1' and not marker.exists()
 # Real manager declarations and variable references remain supported.
-assert manager_version('telemt-web-manager.sh') == '1.3.5'
+assert manager_version('telemt-web-manager.sh') == '1.3.6'
 for bad in ('', '# readonly SCRIPT_VERSION=0.1.1', 'readonly SCRIPT_VERSION=01.1.1',
             'readonly SCRIPT_VERSION="0.1.1"', ' readonly SCRIPT_VERSION=0.1.1',
             'readonly SCRIPT_VERSION=0.1.1 # comment', 'SCRIPT_VERSION=0.1.1',
@@ -89,7 +93,90 @@ cp "$SANDBOX/valid-script" "$SANDBOX/telemt-web-manager.sh"
 printf 'print("unrecognized helper")\n' >"$SANDBOX/safety.py"
 if (validate_manager_pair) >"$SANDBOX/validation.log" 2>&1; then bootstrap_die 'Unrecognized helper accepted'; fi
 printf 'ok - syntactically valid unrelated helper refused before commit\n'
-# Only explicitly selected published releases are resolved; no history enumeration.
+# Exercise the real locked guard on non-root fixtures. Admit the fixture UID/GID
+# and stop on any staging attempt. CI separately exercises real root ownership.
+(
+    INSTALL_DIR=$SANDBOX/opt/manager
+    LAUNCHER=$SANDBOX/bin/telemt-web-manager
+    CANONICAL_LAUNCHER=$SANDBOX/bin/telegram-web-proxy-manager
+    BOOTSTRAP_LOCK=$SANDBOX/lock/manager
+    MANAGER_STATE=$SANDBOX/state
+    MANAGER_SYSTEMD_ROOT=$SANDBOX/systemd
+    BOOTSTRAP_TMP=$SANDBOX/candidate
+    mkdir -p "$INSTALL_DIR/lib" "$SANDBOX/bin" "$SANDBOX/lock" \
+        "$MANAGER_STATE" "$MANAGER_SYSTEMD_ROOT" "$BOOTSTRAP_TMP" "$SANDBOX/foreign"
+    for file in data nginx tls certificates; do printf 'fixture\n' >"$SANDBOX/foreign/$file"; done
+    printf 'fixture\n' >"$MANAGER_STATE/manifest"
+    for launcher in "$LAUNCHER" "$CANONICAL_LAUNCHER"; do
+        printf '#!/bin/sh\nexec %s "$@"\n' "$INSTALL_DIR/telemt-web-manager.sh" >"$launcher"
+        chmod 755 "$launcher"
+    done
+    python3() {
+        sed -e '/^    for item in (path, \*path.parents):$/a\        if item not in (dest.parent.parent, *dest.parent.parent.parents) and dest.parent.parent not in item.parents: raise AssertionError("fixture path escaped")' \
+            -e '/^    for item in (path, \*path.parents):$/a\        if item in dest.parent.parent.parents: continue' \
+            -e 's/if info.st_uid != 0 or stat/if info.st_uid != os.getuid() or stat/' \
+            -e 's/info.st_uid != 0 or info.st_nlink/info.st_uid != os.getuid() or info.st_nlink/' \
+            -e 's/target.stat().st_gid != 0/target.stat().st_gid != os.getgid()/' \
+            -e '/^stage = None$/a tempfile.mkdtemp = lambda **kwargs: sys.exit("fixture reached staging")' \
+            | command python3 "$@"
+    }
+    snapshot() {
+        stat -c '%d:%i:%f' "$INSTALL_DIR"
+        sha256sum "$INSTALL_DIR/telemt-web-manager.sh" "$INSTALL_DIR/lib/safety.py" \
+            "$LAUNCHER" "$CANONICAL_LAUNCHER" "$MANAGER_STATE/manifest" "$SANDBOX"/foreign/*
+    }
+    failed=0
+    for installed in 1.3.6 2.0.0; do
+        candidate=2.0.0
+        [[ $installed != 2.0.0 ]] || candidate=1.3.6
+        for pair in "$INSTALL_DIR" "$BOOTSTRAP_TMP"; do
+            version=$candidate helper=$pair/safety.py
+            if [[ $pair == "$INSTALL_DIR" ]]; then version=$installed helper=$pair/lib/safety.py; fi
+            sed "s/^readonly SCRIPT_VERSION=.*/readonly SCRIPT_VERSION=$version/" \
+                "$SANDBOX/valid-script" >"$pair/telemt-web-manager.sh"
+            sed "s/^UPDATE_MANAGER_VERSION = .*/UPDATE_MANAGER_VERSION = '$version'/" lib/safety.py >"$helper"
+        done
+        before=$(snapshot)
+        for VERSION in '' "v$candidate"; do
+            if commit_manager_pair >"$SANDBOX/major.log" 2>&1; then
+                bootstrap_die "Cross-major update succeeded: $installed to $candidate"
+            fi
+            if ! grep -Fq "Installed manager $installed; selected $candidate; cross-major update refused" "$SANDBOX/major.log"; then
+                cat "$SANDBOX/major.log" >&2
+                printf 'Missing cross-major refusal: %s to %s (%s)\n' "$installed" "$candidate" "${VERSION:-latest}" >&2
+                failed=1
+                continue
+            fi
+            [[ $(snapshot) == "$before" ]]
+            printf 'ok - cross-major %s to %s (%s) refused before staging; fixtures unchanged\n' \
+                "$installed" "$candidate" "${VERSION:-latest}"
+        done
+    done
+    (( failed == 0 ))
+)
+
+(
+    # Protocol policy is enforced before curl contacts an HTTP endpoint.
+    # shellcheck disable=SC2218
+    if bootstrap_download 'http://127.0.0.1:1/release' "$SANDBOX/http" >"$SANDBOX/http.log" 2>&1; then
+        bootstrap_die 'HTTP download accepted'
+    fi
+    grep -Fq 'Protocol "http" disabled' "$SANDBOX/http.log"
+    curl() {
+        # Simulate the HTTPS transport reporting an HTTP redirect, while requiring
+        # the very option that prevents curl from following it.
+        [[ $* == *"--proto-redir =https"* ]] || bootstrap_die 'Missing HTTPS-only redirect policy'
+        return 1
+    }
+    # shellcheck disable=SC2218
+    # shellcheck disable=SC2218
+    if bootstrap_download 'https://example.invalid/release' "$SANDBOX/redirect"; then
+        bootstrap_die 'Unsafe redirect accepted'
+    fi
+    printf 'ok - curl disables HTTP and requires HTTPS-only redirects\n'
+)
+
+# Resolve only the explicitly selected published release in these fixtures.
 fixture_mode=''
 bootstrap_download() {
     local url=$1 target=$2
@@ -98,7 +185,8 @@ bootstrap_download() {
             python3 - "$target" "$fixture_mode" "${url##*/}" <<'PYRELEASE'
 import json, sys
 path, mode, tag = sys.argv[1:]
-value = dict(tag_name=tag, draft=False, prerelease=False,
+value = dict(id=1, url='https://api.github.com/repos/xPROMSx/telemt-web-manager/releases/1',
+             tag_name=tag, draft=False, prerelease=False, assets=[],
              published_at='2026-01-01T00:00:00Z',
              html_url='https://github.com/xPROMSx/telemt-web-manager/releases/tag/'+tag)
 if mode == 'draft': value['draft'] = True
@@ -144,9 +232,3 @@ done
 for explicit in 'v1.2.3-01' '../../other' 'v1.2.3-rc.1+build'; do
     select_release valid '' "$explicit"
 done
-# Run this explicit pre-publication check before creating a release/tag.
-bash tests/bootstrap_versions.sh --release-tag v1.3.5
-if bash tests/bootstrap_versions.sh --release-tag v1.1.1 >"$SANDBOX/release-check.log" 2>&1; then
-    bootstrap_die 'Release target/content mismatch accepted'
-fi
-printf 'ok - release preparation rejects tag/content mismatch before publication\n'

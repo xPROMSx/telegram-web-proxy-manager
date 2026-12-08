@@ -46,7 +46,15 @@ Static runs Bash syntax, ShellCheck, Python syntax, SHA256-pinned actionlint,
 offline documentation/pin consistency and CI meta-tests. `tests/suites.json` and
 `tests/ci_manifest.py` check complete inventory, unittest discovery, explicit
 workflow calls and helper reachability. They do not replace runtime assertions.
-No Live VPS, real ACME, nightly or release workflow is introduced in Phase 1.
+The manual **Prepare Release** workflow is checked by the pinned actionlint in
+Static. The normal CI workflow does not dispatch it. Regression discovers the
+Release Builder unit tests, which use local Git repositories to verify exact
+commit/tag resolution, version stamping, asset bytes and cleanup. Bootstrap
+fixtures in Regression and Lifecycle exercise latest and exact release
+selection, the historical assetless path, asset validation failures and the
+cross-major barrier. These tests use offline fixtures. Creating a real tag and
+Draft Release, downloading the stored draft assets and publishing a release
+are outside ordinary CI coverage. Live VPS and real ACME acceptance are separate.
 
 Upstream keepalive regressions use the existing discovery/Lifecycle/Regression
 paths: exact historical/current HTTP templates with both stream formats, explicit
