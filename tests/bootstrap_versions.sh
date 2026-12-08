@@ -158,7 +158,7 @@ printf 'ok - syntactically valid unrelated helper refused before commit\n'
     if bootstrap_download 'http://127.0.0.1:1/release' "$SANDBOX/http" >"$SANDBOX/http.log" 2>&1; then
         bootstrap_die 'HTTP download accepted'
     fi
-    grep -Fq 'Protocol "http" disabled' "$SANDBOX/http.log"
+    grep -Fq 'curl: (1)' "$SANDBOX/http.log" # CURLE_UNSUPPORTED_PROTOCOL
     curl() {
         # Simulate the HTTPS transport reporting an HTTP redirect, while requiring
         # the very option that prevents curl from following it.
