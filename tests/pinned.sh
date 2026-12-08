@@ -16,17 +16,14 @@ fi
 [[ $# == 0 ]]
 TMP=$(mktemp -d)
 trap 'rm -rf -- "$TMP"' EXIT
-curl --proto '=https' --tlsv1.2 -fsS --connect-timeout 10 --max-time 60 --retry 2 \
-    "https://api.github.com/repos/telemt/telemt/releases/tags/$SUPPORTED_TELEMT_VERSION" -o "$TMP/release.json"
-curl --proto '=https' --tlsv1.2 -fsS --connect-timeout 10 --max-time 60 --retry 2 \
-    "https://api.github.com/repos/telemt/telemt/git/ref/tags/$SUPPORTED_TELEMT_VERSION" -o "$TMP/ref.json"
+python3 tests/actions_http.py "/releases/tags/$SUPPORTED_TELEMT_VERSION" > "$TMP/release.json"
+python3 tests/actions_http.py "/git/ref/tags/$SUPPORTED_TELEMT_VERSION" > "$TMP/ref.json"
 cp "$TMP/ref.json" "$TMP/resolved.json"
 for ((depth=0; depth<8; depth++)); do
     [[ $(jq -r '.object.type' "$TMP/resolved.json") == tag ]] || break
     tag_sha=$(jq -r '.object.sha' "$TMP/resolved.json")
     [[ $tag_sha =~ ^[0-9a-f]{40}$ ]]
-    curl --proto '=https' --tlsv1.2 -fsS --connect-timeout 10 --max-time 60 --retry 2 \
-        "https://api.github.com/repos/telemt/telemt/git/tags/$tag_sha" -o "$TMP/resolved.json"
+    python3 tests/actions_http.py "/git/tags/$tag_sha" > "$TMP/resolved.json"
 done
 python3 - "$TMP" "$SUPPORTED_TELEMT_VERSION" "$SUPPORTED_TELEMT_COMMIT" "$TELEMT_SHA256_X86_64" "$TELEMT_SHA256_AARCH64" "$TELEMT_ASSET_ID_X86_64" "$TELEMT_ASSET_ID_AARCH64" <<'PY'
 import json

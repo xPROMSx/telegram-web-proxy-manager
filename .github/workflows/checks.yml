@@ -207,6 +207,8 @@ jobs:
     - name: bash tests/download.sh
       run: bash tests/download.sh
     - name: bash tests/pinned.sh
+      env:
+        TELEMT_TEST_GITHUB_TOKEN: ${{ github.token }}
       run: bash tests/pinned.sh
     - name: bash tests/upstream.sh
       run: bash tests/upstream.sh

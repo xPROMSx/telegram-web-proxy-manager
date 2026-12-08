@@ -400,7 +400,10 @@ Install uses the actual verified baseline ELF with zero certificate issuance.
 
 `update_provenance.py` actually queries official GitHub metadata, verifies the
 signed 3.5.13 tag, downloads and hashes both GNU archives/sidecars, extracts each
-ELF safely and writes schema-1 receipts outside the checkout. It independently
+ELF safely and writes schema-1 receipts outside the checkout. The pinned metadata
+check shares its step-scoped Actions authentication; local HTTP regressions cover
+authorization, redirect isolation, refusals and invalid responses without live negative requests.
+It independently
 verifies the 3.5.12 baseline archive and embedded ELF identity. It executes no ELF.
 
 `update_boot.sh` runs offline disposable QEMU guests with real Ubuntu 24.04 and
