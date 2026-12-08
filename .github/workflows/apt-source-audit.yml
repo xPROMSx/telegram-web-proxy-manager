@@ -1,0 +1,41 @@
+name: APT source audit
+on:
+  push:
+    branches: [codex/fix-telemt-ci-fetch]
+    paths: [.github/workflows/apt-source-audit.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, ubuntu-latest]
+        sample: [1, 2, 3]
+    steps:
+      - name: Inspect effective APT source locations and Ubuntu hostnames
+        shell: bash
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          printf 'Ubuntu %s, %s\n' "$VERSION_ID" "$VERSION_CODENAME"
+          eval "$(apt-config shell main Dir::Etc::sourcelist/f parts Dir::Etc::sourceparts/d)"
+          for file in "$main" "${parts%/}/ubuntu.sources" /etc/apt/apt-mirrors.txt; do
+            if [[ ! -e $file ]]; then
+              printf '%s absent\n' "$file"
+              continue
+            fi
+            printf '%s present\n' "$file"
+            awk '
+              /^[[:space:]]*(#|$)/ { next }
+              { active++ }
+              {
+                for (i=1; i<=NF; i++)
+                  if ($i ~ /^https?:\/\/[a-z0-9.-]+\.ubuntu\.com\/|^mirror\+file:\/etc\/apt\/apt-mirrors\.txt$/)
+                    print $i
+              }
+              END { print "Active lines:", active+0 }
+            ' "$file"
+          done
