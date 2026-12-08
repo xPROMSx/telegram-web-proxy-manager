@@ -50,7 +50,7 @@ jobs:
                 print
               }
             ' "$sources" > "$sources.tmp"
-            if cmp -s "$sources.tmp" "$sources" || ! rg -q "^URIs: $archive" "$sources.tmp"; then
+            if cmp -s "$sources.tmp" "$sources" || ! grep -Fxq "URIs: $archive" "$sources.tmp"; then
               printf 'No Ubuntu archive URI was rewritten for %s\n' "$variant" >&2
               exit 1
             fi
