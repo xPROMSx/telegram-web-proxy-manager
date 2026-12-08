@@ -1,0 +1,64 @@
+name: APT mirror measurement
+on:
+  push:
+    branches: [codex/fix-telemt-ci-fetch]
+    paths: [.github/workflows/apt-mirror-measurement.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: Mirror comparison (${{ matrix.image }}, ${{ matrix.order }})
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, ubuntu-26.04]
+        order: [primary-first, ovh-first]
+    steps:
+      - name: Compare clean indexes and package downloads on one runner
+        shell: bash
+        env:
+          SAMPLE_ORDER: ${{ matrix.order }}
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          printf 'image=%s version=%s suite=%s vendor=%s\n' "$ImageOS" "$ImageVersion" "$VERSION_CODENAME" "$(cat /sys/class/dmi/id/sys_vendor)"
+          work=$(mktemp -d)
+          chmod 0755 "$work"
+          trap 'sudo rm -rf -- "$work"' EXIT
+          packages=(conntrack libnginx-mod-stream certbot nftables)
+          for variant in primary ovh; do
+            mkdir -p "$work/$variant/"{lists,packages}
+            cp -r /etc/apt/sources.list.d "$work/$variant/sources"
+          done
+          before=$(sha256sum /etc/apt/sources.list.d/ubuntu.sources)
+          sed -Ei 's@^URIs: (mirror\+file:/etc/apt/apt-mirrors\.txt|https?://([a-z0-9.-]+\.)?(archive|security)\.ubuntu\.com/ubuntu/?)$@URIs: https://ubuntu.mirrors.ovh.net/ubuntu/@' "$work/ovh/sources/ubuntu.sources"
+          if cmp -s "$work/primary/sources/ubuntu.sources" "$work/ovh/sources/ubuntu.sources"; then
+            echo 'Runner Ubuntu source format did not match'
+            exit 1
+          fi
+          order=(primary ovh)
+          if [[ $SAMPLE_ORDER == ovh-first ]]; then order=(ovh primary); fi
+          failed=0
+          for variant in "${order[@]}"; do
+            root="$work/$variant"
+            opts=(-o "Dir::Etc::sourceparts=$root/sources" -o "Dir::State::lists=$root/lists" -o Acquire::Retries=0 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+            echo "indexes $variant"
+            if ! time sudo timeout -k 5s 3m apt-get "${opts[@]}" -o APT::Update::Error-Mode=any update; then
+              failed=1
+              continue
+            fi
+            for index in "$root"/lists/*_InRelease; do
+              printf '%s\n' "${index##*/}"
+              awk '/^(Suite|Date|Valid-Until): / {print}' "$index"
+            done
+            echo "packages $variant"
+            if ! (cd "$root/packages" && time timeout -k 5s 2m apt-get "${opts[@]}" download "${packages[@]}" &&
+                  sha256sum ./*.deb | sort > "$root/packages.sha256"); then
+              failed=1
+            fi
+          done
+          [[ $(sha256sum /etc/apt/sources.list.d/ubuntu.sources) == "$before" ]]
+          [[ $failed == 0 ]]
+          diff -u "$work/primary/packages.sha256" "$work/ovh/packages.sha256"
