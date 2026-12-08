@@ -4,7 +4,7 @@
 
 ![Telegram Web Proxy Manager：在 VPS 上部署自己的 Telegram WEB 代理，使用 Telemt、HTTPS、Nginx、SOCKS5 和伪装网站](docs/assets/readme/hero-en.webp)
 
-# Telegram Web Proxy Manager — 在自己的 VPS 上部署支持 HTTPS 和完整伪装网站的 Telegram WEB 代理
+# Telegram Web Proxy Manager — 在 Ubuntu VPS 上部署自己的 Telegram WEB 代理
 
 **TELEMT · NGINX · HTTPS · 伪装网站 · SOCKS5 · 安全更新**
 
@@ -23,22 +23,23 @@
 
 </div>
 
-**Telegram Web Proxy Manager (TWPM)** 是一款免费的 VPS Telegram WEB 代理安装与维护工具。它以 [Telemt](https://github.com/telemt/telemt) 为代理核心，通过 Nginx 提供 HTTPS、按域名路由和伪装网站。管理器负责配置必要组件、申请 Let's Encrypt 证书，并生成可直接添加到 Telegram 的连接链接。
+**Telegram Web Proxy Manager (TWPM)** 是一款免费的开源工具，用于在 Ubuntu VPS 上安装和维护自己的 Telegram WEB 代理。它会安装 [Telemt](https://github.com/telemt/telemt)，利用现有 Nginx 中受支持的域名路由配置，申请或重复使用经过验证的 Let's Encrypt 证书，并创建完整的多页面伪装网站。安装成功后，你将获得可直接添加到 Telegram 的代理连接链接。
 
-**不仅仅是 Telemt 安装脚本：** 每次全新安装都会创建一个经过个性化设计的原创多页面网站。网站直接使用现有 Nginx，无需额外部署 Web 服务器；代理、证书与网站统一纳入管理。
+无需手动配置 Telemt、HTTPS 和网站，只需通过一个终端菜单即可管理代理。你可以更新 Telemt（验证新版本，并支持回退）、直接连接 Telegram 服务器或使用可选的 SOCKS5 上游代理、检查状态以及卸载受管理的安装。
 
-TWPM 和 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) 是 xPROMSx 旗下两个为协同运行而开发的项目。它们可以在同一台 VPS 上共享 Nginx，同时独立管理各自的设置、证书和服务。**TWPM 也支持其他符合要求的 Nginx 配置**，无需强制安装 3X-UI。
+TWPM 可与 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx)、[**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) 搭配使用，也可独立运行在其他受支持的 Nginx 配置上。各项目可以共享一台 VPS，同时独立管理各自的服务、设置和数据。
+
+> [!IMPORTANT]
+> **必须事先安装 Nginx，并使用受支持的 stream/SNI 配置。** TWPM 不会安装 Nginx、3X-UI 或 Xray。需要一个独立且未被占用的域名。
 
 ## ✨ 主要功能
 
-- **完整的伪装网站** 三种原创主题、多页面、可用的导航、插图以及适配手机的界面。
-- **每次安装都有独特外观** 创建网站时自动选择名称、配色、文字和图片。
-- **通过 Nginx 提供 HTTPS** 独立域名、Let's Encrypt、SNI 路由，并可与其他服务共享 TCP/443。
-- **集成 3X-UI AUTO NGINX** 可从配套项目的菜单安装或启动 Telegram 代理，不替换原有连接。
-- **安全更新 Telemt** 发现官方版本、验证来源与运行状态，并保留上一正常版本。
-- **保留现有安装** 日常维护不会替换设置、密钥、数据、证书和网站。
-- **直连或 SOCKS5** 当 VPS 无法直连 Telegram 时，可选择经由代理访问。
-- **简单管理** 提供英语和俄语菜单，可安装、更新、检查、修复、查看链接及卸载。
+- **即装即用的 Telegram WEB 代理。** TWPM 配置 Telemt 和 HTTPS，并在安装完成后显示 Telegram 连接链接。
+- **完整的伪装网站。** 三种原创主题，个性化名称、配色、文字和插图，多页面、导航以及适配手机的设计。
+- **自己的域名与现有 Nginx。** Let's Encrypt 证书、SNI 路由，可与其他服务共享 TCP/443。
+- **无需重装即可更新。** Universal Update 验证 Telemt 官方版本及兼容性，并提供旨在保留数据、设置、密钥、证书和网站的回退机制。
+- **直连或 SOCKS5。** 选择 VPS 访问 Telegram 服务器的方式，仅在需要时使用上游代理。
+- **简单管理。** 提供俄语和英语终端菜单，可安装、更新、检查、验证配置后重启服务、查看连接链接及卸载。
 
 <a id="quick-start"></a>
 
@@ -124,16 +125,18 @@ TWPM 也支持在受支持的 Ubuntu 系统和兼容的 Nginx 配置下与 [**XR
 
 更新 **TWPM 管理器本身**与更新 **Telemt 核心**是不同操作。日常维护不会重新生成网站、重置密钥，也不会未经同意将旧安装迁移到新布局。
 
-可从菜单检查运行状态，必要时对受支持的安装执行修复。卸载只清理已确认属于管理器的对象；删除证书需要单独确认。
+可通过菜单检查安装状态，并在需要时验证配置后重启服务。该功能不会自动重建未知或已修改的配置。卸载只清理已确认属于管理器的对象；删除证书需要单独确认。
 
 ## ⚙️ 系统要求与测试
 
 - **系统：** Ubuntu 24.04 / 26.04，x86_64 或 ARM64，root 权限及 systemd。
 - **网络：** 独立域名或子域名、正确的 DNS A 记录以及所需 TCP 端口可访问。
-- **Nginx：** 已存在且受支持的 stream/SNI 配置。管理器不会安装 Nginx、3X-UI 或 Xray，也不会修改系统防火墙规则。
+- **Nginx：** 已存在且受支持的 stream/SNI 配置。管理器不会安装 Nginx、3X-UI 或 Xray，也不会管理主机的全局防火墙策略；Telemt 使用自身的 conntrack 和防火墙机制。
 - **Telemt：** 由 TWPM 安装；全新安装使用经过验证的基准版本 **3.5.16**，Universal Update 独立运行。
 
 项目在受支持的 Ubuntu 版本上进行自动化和集成测试，包括真实的 Nginx 与 Telemt 测试。非标准 Nginx 配置需要单独验证兼容性。[测试范围与限制](docs/CI-COVERAGE.md)。
+
+HTTPS 或 WEB 检查成功仅能确认已测试的场景，不保证能够抵御封锁或深度包检测（DPI）。
 
 ## 📖 文档
 

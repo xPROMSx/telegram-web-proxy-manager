@@ -4,7 +4,7 @@
 
 ![Telegram Web Proxy Manager: VPS üzerinde Telemt, HTTPS, Nginx, SOCKS5 ve kamuflaj sitesiyle kendi Telegram WEB proxy'niz](docs/assets/readme/hero-en.webp)
 
-# Telegram Web Proxy Manager — HTTPS ve tam kapsamlı kamuflaj sitesiyle kendi Telegram WEB proxy'niz
+# Telegram Web Proxy Manager — Ubuntu VPS üzerinde kendi Telegram WEB proxy'niz
 
 **TELEMT · NGINX · HTTPS · KAMUFLAJ SİTESİ · SOCKS5 · GÜVENLİ GÜNCELLEMELER**
 
@@ -23,22 +23,23 @@ Tek VPS, ayrı bir alan adı ve Telegram'a eklemeye hazır bağlantı.
 
 </div>
 
-**Telegram Web Proxy Manager (TWPM)**, VPS üzerinde kendi Telegram WEB proxy'nizi kurup yönetmenizi sağlayan ücretsiz bir yöneticidir. Proxy motoru olarak [Telemt](https://github.com/telemt/telemt), HTTPS, alan adına göre yönlendirme ve kamuflaj sitesi için Nginx kullanır. Gerekli bileşenleri yapılandırır, Let's Encrypt sertifikası alır ve Telegram için hazır bağlantı sunar.
+**Telegram Web Proxy Manager (TWPM)**, Ubuntu çalıştıran bir VPS üzerinde kendi Telegram WEB proxy'nizi kurup yönetmenizi sağlayan ücretsiz ve açık kaynaklı bir araçtır. [Telemt](https://github.com/telemt/telemt) kurar, mevcut Nginx'in desteklenen alan adı yönlendirmesini kullanır, doğrulanmış bir Let's Encrypt sertifikası alır veya yeniden kullanır ve çok sayfalı, tam kapsamlı bir kamuflaj sitesi oluşturur. Başarılı kurulumun ardından Telegram'a eklemeye hazır bir proxy bağlantısı alırsınız.
 
-**Telemt kurulumundan çok daha fazlası:** her yeni kurulum, kişiselleştirilmiş tasarıma sahip özgün, çok sayfalı bir web sitesi oluşturur. Ek bir web sunucusu yerine mevcut Nginx kullanılır; proxy, sertifikalar ve site birlikte yönetilir.
+Telemt, HTTPS ve siteyi elle yapılandırmak yerine proxy'yi tek bir terminal menüsünden yönetirsiniz. Yeni sürüm doğrulaması ve geri alma olanağıyla Telemt güncellemeleri, Telegram sunucularına doğrudan veya isteğe bağlı SOCKS5 üzerinden erişim, durum kontrolü ve yönetilen kurulumu kaldırma işlemleri kullanılabilir.
 
-TWPM ve [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx), birlikte çalışmaları gözetilerek geliştirilen iki xPROMSx projesidir. Aynı VPS ve Nginx kurulumunu paylaşırken ayarlarını, sertifikalarını ve hizmetlerini bağımsız yönetebilirler. **TWPM, desteklenen diğer Nginx yapılandırmalarıyla da çalışır**; 3X-UI kurulumu zorunlu değildir.
+TWPM'yi [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx), [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) ile birlikte veya başka bir desteklenen Nginx yapılandırmasıyla bağımsız olarak kullanabilirsiniz. Projeler aynı VPS'i paylaşırken kendi hizmetlerini, ayarlarını ve verilerini bağımsız biçimde yönetir.
+
+> [!IMPORTANT]
+> **Nginx önceden kurulmuş ve desteklenen bir stream/SNI düzeniyle yapılandırılmış olmalıdır.** TWPM, Nginx, 3X-UI veya Xray kurmaz. Kullanılmayan ayrı bir alan adı gerekir.
 
 ## ✨ Özellikler
 
-- **Tam kapsamlı kamuflaj sitesi** Üç özgün tema, birden çok sayfa, çalışan gezinme bağlantıları, görseller ve mobil uyumlu tasarım.
-- **Her kuruluma özel görünüm** Site oluşturulurken adlar, renkler, metinler ve görseller belirlenir.
-- **Nginx üzerinden HTTPS** Ayrı alan adı, Let's Encrypt, SNI yönlendirmesi ve TCP/443 üzerinde diğer hizmetlerle birlikte çalışma.
-- **3X-UI AUTO NGINX entegrasyonu** Telegram proxy'sini diğer projenin menüsünden mevcut bağlantılarını değiştirmeden kurun veya açın.
-- **Güvenli Telemt güncellemeleri** Resmî sürümlerin bulunması, kaynak ve çalışırlık doğrulaması, önceki çalışan sürümün korunması.
-- **Mevcut kurulum korunur** Olağan bakımda ayarlar, anahtarlar, veriler, sertifikalar ve site değiştirilmez.
-- **Doğrudan bağlantı veya SOCKS5** VPS'in Telegram sunucularına doğrudan erişemediği durumlarda bağlantı yolunu seçin.
-- **Kolay yönetim** Kurulum, güncelleme, kontrol, onarım, bağlantı gösterme ve kaldırma için Rusça ve İngilizce menü.
+- **Kullanıma hazır Telegram WEB proxy.** TWPM, Telemt ve HTTPS'i yapılandırır, kurulumun ardından Telegram bağlantısını gösterir.
+- **Tam kapsamlı kamuflaj sitesi.** Üç özgün tema, kişiselleştirilmiş adlar, renkler, metinler ve görseller; birden çok sayfa, gezinme ve mobil uyumlu tasarım.
+- **Kendi alan adınız ve mevcut Nginx.** Let's Encrypt sertifikası, SNI yönlendirmesi ve TCP/443 üzerinde diğer hizmetlerle birlikte çalışma.
+- **Yeniden kurmadan güncelleme.** Universal Update, resmî Telemt sürümünü ve uyumluluğunu doğrular; verileri, ayarları, gizli anahtarları, sertifikaları ve siteyi korumak için geri alma mekanizması bulunur.
+- **Doğrudan bağlantı veya SOCKS5.** VPS'in Telegram sunucularına nasıl bağlanacağını seçin; aracı proxy isteğe bağlıdır.
+- **Kolay yönetim.** Kurulum, güncelleme, durum kontrolü, doğrulamadan sonra hizmetleri yeniden başlatma, bağlantı gösterme ve kaldırma için Rusça ve İngilizce terminal menüsü.
 
 <a id="quick-start"></a>
 
@@ -124,16 +125,18 @@ TWPM, uyumlu Nginx yapılandırması ve desteklenen bir Ubuntu sürümüyle [**X
 
 **TWPM'nin kendisini** güncellemek ve **Telemt'yi** güncellemek iki ayrı işlemdir. Olağan bakım siteyi yeniden oluşturmaz, gizli anahtarları sıfırlamaz veya eski kurulumları onay alınmadan yeni bir düzene taşımaz.
 
-Durum kontrolü menüden yapılabilir; gerektiğinde desteklenen kurulumlar onarılabilir. Kaldırma yalnızca yöneticinin sahipliği doğrulanmış öğeleri etkiler; sertifikaların silinmesi için ayrıca onay gerekir.
+Menüden kurulumun durumunu kontrol edebilir, gerektiğinde yapılandırmaları doğrulandıktan sonra hizmetleri yeniden başlatabilirsiniz. Bu işlev bilinmeyen veya değiştirilmiş yapılandırmaları otomatik olarak yeniden oluşturmaz. Kaldırma yalnızca yöneticinin sahipliği doğrulanmış öğeleri etkiler; sertifikaların silinmesi için ayrıca onay gerekir.
 
 ## ⚙️ Gereksinimler ve testler
 
 - **İşletim sistemi:** Ubuntu 24.04 / 26.04, x86_64 veya ARM64; root ve systemd.
 - **Ağ:** ayrı alan adı veya alt alan adı, doğru DNS A kaydı ve gerekli TCP portlarına erişim.
-- **Nginx:** önceden mevcut, desteklenen stream/SNI yapılandırması. Yönetici Nginx, 3X-UI veya Xray kurmaz ve sistem güvenlik duvarı kurallarını değiştirmez.
+- **Nginx:** önceden mevcut, desteklenen stream/SNI yapılandırması. Yönetici Nginx, 3X-UI veya Xray kurmaz ve ana sistemin genel güvenlik duvarı politikasını yönetmez; Telemt kendi conntrack ve güvenlik duvarı mekanizmalarını kullanır.
 - **Telemt:** TWPM tarafından kurulur; yeni kurulumun doğrulanmış temel sürümü **3.5.16**'dır ve Universal Update ayrı çalışır.
 
 Proje desteklenen Ubuntu sürümlerinde, gerçek Nginx ve Telemt kontrolleri dahil otomatik ve entegrasyon testlerinden geçer. Standart dışı Nginx yapılandırmaları ayrıca uyumluluk kontrolü gerektirir. [Test kapsamı ve sınırları](docs/CI-COVERAGE.md).
+
+Başarılı bir HTTPS veya WEB kontrolü yalnızca sınanan senaryoyu doğrular; engellemelere veya derin paket incelemesine (DPI) karşı dayanıklılığı garanti etmez.
 
 ## 📖 Belgeler
 
