@@ -12,28 +12,82 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AptTests(unittest.TestCase):
-    def run_apt(self, failure='', status=100):
+    def run_apt(self, failure='', status=100, message='', reserve_status=0, mirrorlist=False):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             trace = path / 'trace'
+            sources = path / 'sourceparts'
+            sources.mkdir()
+            mirrors = path / 'apt-mirrors.txt'
+            original_mirrors = ('http://primary.invalid/ubuntu/\tpriority:1\n'
+                                'https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
+                                'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
+            mirrors.write_text(original_mirrors)
+            uri = f'mirror+file:{mirrors}' if mirrorlist else 'http://primary.invalid/ubuntu/'
+            original = (f'Types: deb\nURIs: {uri}\n'
+                        'Suites: noble noble-updates noble-security\nComponents: main\n'
+                        'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
+            (sources / 'ubuntu.sources').write_text(original)
             for name, script in {
-                'timeout': 'printf "timeout %s %s %s\\n" "$1" "$2" "$3" >> "$TRACE"\nshift 3\nexec "$@"',
+                'timeout': '''printf "timeout %s %s %s\\n" "$1" "$2" "$3" >> "$TRACE"
+shift 3
+case "$STATUS:$*" in
+    124:*/primary/archives*" $FAILURE "*) exec /usr/bin/timeout -k 1s 0.2s "$@" ;;
+esac
+exec "$@"''',
                 'apt-get': '''printf '%s\n' "$*" >> "$TRACE"
+case "$*" in
+    */reserve/sources*) reserve=yes ;;
+    *) reserve=no ;;
+esac
 for arg do
-    if [ "$arg" = "$FAILURE" ]; then exit "$STATUS"; fi
+    case "$arg" in
+        Dir::Etc::sourceparts=*/reserve/sources)
+            if [ "$MIRRORLIST" = 1 ]; then
+                filtered=$(sed -n 's/^URIs: mirror+file://p' "${arg#*=}/ubuntu.sources" | sort -u)
+                [ "$filtered" != "$MIRRORS" ] &&
+                cmp -s "$filtered" "$FILTERED" || exit 98
+            else
+                grep -Fxq 'URIs: https://archive.ubuntu.com/ubuntu/' "${arg#*=}/ubuntu.sources" &&
+                grep -Fxq 'URIs: https://security.ubuntu.com/ubuntu/' "${arg#*=}/ubuntu.sources" || exit 99
+            fi
+            grep -Fxq 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' "${arg#*=}/ubuntu.sources" &&
+            grep -Fxq 'Valid-Until-Max: 172800' "${arg#*=}/ubuntu.sources" &&
+            grep -Fxq 'Valid-Until-Max: 259200' "${arg#*=}/ubuntu.sources" || exit 99 ;;
+    esac
+    if [ "$arg" = "$FAILURE" ]; then
+        if [ "$reserve" = yes ]; then
+            if [ "$RESERVE_STATUS" -ne 0 ]; then printf '%s\n' "$MESSAGE" >&2; fi
+            exit "$RESERVE_STATUS"
+        fi
+        printf '%s\n' "$MESSAGE" >&2
+        if [ "$STATUS" = 124 ]; then
+            exec sleep 5
+        fi
+        exit "$STATUS"
+    fi
 done''',
             }.items():
                 tool = path / name
                 tool.write_text('#!/bin/sh\n' + script + '\n')
                 tool.chmod(0o755)
+            filtered = path / 'expected-mirrors'
+            filtered.write_text(original_mirrors.split('\n', 1)[1])
             result = subprocess.run(
                 ['bash', str(ROOT / 'tests/ci_apt.sh'), 'apt-get',
                  '-o', 'Acquire::https::CaInfo=/tmp/system-ca', '--',
                  '--no-install-recommends', 'conntrack', 'certbot'],
                 env={**os.environ, 'PATH': f'{path}:{os.environ["PATH"]}',
-                     'TRACE': str(trace), 'FAILURE': failure, 'STATUS': str(status)},
+                     'TRACE': str(trace), 'FAILURE': failure, 'STATUS': str(status),
+                     'CI_APT_SOURCEPARTS': str(sources), 'MESSAGE': message,
+                     'RESERVE_STATUS': str(reserve_status), 'TMPDIR': tmp,
+                     'MIRRORS': str(mirrors), 'MIRRORLIST': str(int(mirrorlist)),
+                     'FILTERED': str(filtered)},
                 capture_output=True, text=True, timeout=5,
             )
+            self.assertEqual((sources / 'ubuntu.sources').read_text(), original)
+            self.assertEqual(mirrors.read_text(), original_mirrors)
+            self.assertFalse(list(path.glob('twpm-apt.*')))
             return result, trace.read_text().splitlines() if trace.exists() else []
 
     def test_verified_download_precedes_local_install(self):
@@ -52,13 +106,60 @@ done''',
         self.assertNotIn('timeout', calls[4])
 
     def test_failed_update_or_fetch_prevents_install(self):
-        for phase, status, count in [('update', 100, 2), ('--download-only', 100, 4),
-                                      ('--download-only', 124, 4)]:
+        for phase, status, count in [('update', 100, 2), ('--download-only', 100, 4)]:
             with self.subTest(phase=phase, status=status):
                 result, calls = self.run_apt(phase, status)
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertEqual(len(calls), count)
                 self.assertFalse(any('--no-download' in call for call in calls))
+
+    def test_network_failure_or_deadline_uses_one_clean_reserve(self):
+        unavailable = ('Err:1 http://primary.invalid/index InRelease\n'
+                       '  Unable to connect to primary.invalid:80:\n'
+                       'E: Failed to fetch http://primary.invalid/index  Unable to connect to primary.invalid:80:\n'
+                       'E: Some index files failed to download. They have been ignored, or old ones used instead.')
+        for phase, status, message, attempts in (
+            ('update', 100, unavailable, 7), ('--download-only', 124, '', 9),
+        ):
+            with self.subTest(phase=phase):
+                result, calls = self.run_apt(phase, status, message)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(len(calls), attempts)
+                self.assertIn('switching to reserve', result.stderr)
+                self.assertIn('/reserve/lists', calls[-4])
+                self.assertIn('/reserve/archives', calls[-2])
+                self.assertIn('/reserve/archives', calls[-1])
+                self.assertIn('--no-download install', calls[-1])
+
+    def test_mirrorlist_deadline_excludes_only_observed_host(self):
+        result, calls = self.run_apt(
+            '--download-only', 124, 'Get:1 http://primary.invalid/ubuntu noble package',
+            mirrorlist=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('excludes mirrorlist host primary.invalid', result.stderr)
+        self.assertIn('--no-download install', calls[-1])
+
+    def test_mirrorlist_without_observed_host_is_not_rewritten(self):
+        result, calls = self.run_apt('--download-only', 124, mirrorlist=True)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertEqual(len(calls), 4)
+        self.assertNotIn('switching to reserve', result.stderr)
+
+    def test_reserve_failure_stops_before_install(self):
+        error = 'E: Failed to fetch http://primary.invalid/index  Temporary failure resolving host'
+        result, calls = self.run_apt('update', 100, error, reserve_status=100)
+        self.assertEqual(result.returncode, 100, result.stderr)
+        self.assertEqual(len(calls), 4)
+        self.assertIn('reserve index update failed', result.stderr)
+
+    def test_integrity_failure_never_switches_even_at_deadline(self):
+        error = ('E: Failed to fetch http://primary.invalid/index  Connection timed out\n'
+                 'E: Failed to fetch http://primary.invalid/package  Hash Sum mismatch')
+        result, calls = self.run_apt('--download-only', 124, error)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertEqual(len(calls), 4)
+        self.assertNotIn('switching to reserve', result.stderr)
 
     @unittest.skipUnless(Path('/usr/bin/apt-get').exists(), 'requires system APT')
     def test_real_apt_rejects_unsigned_source(self):
@@ -82,7 +183,7 @@ done''',
                 capture_output=True, text=True, timeout=15,
             )
             self.assertEqual(result.returncode, 100, result.stdout + result.stderr)
-            self.assertIn('is not signed', result.stderr)
+            self.assertIn('is not signed', result.stdout)
             self.assertNotIn('APT package download:', result.stderr)
 
     @unittest.skipUnless(Path('/usr/bin/apt-get').exists() and shutil.which('gpg'),
@@ -144,5 +245,5 @@ done''',
                         capture_output=True, text=True, timeout=20,
                     )
                     self.assertEqual(result.returncode, 100, result.stdout + result.stderr)
-                    self.assertIn('is expired' if expired else 'Hash Sum mismatch', result.stderr)
+                    self.assertIn('is expired' if expired else 'Hash Sum mismatch', result.stdout)
                     self.assertNotIn('APT local install:', result.stderr)

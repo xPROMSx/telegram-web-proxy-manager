@@ -42,15 +42,21 @@ ARM no longer depends on a completed QEMU job:
 its image keeps the same userspace/loader/qemu-user contract without a boot kernel.
 The GitHub runner remains Ubuntu 24.04; primary Ubuntu 26.04 is a real guest.
 
-Hosted dependency steps and the system/ARM image builds use the same APT
-helper. It logs wall time for index refresh, package download and local install
-separately. Network phases use one native APT retry, 15-second HTTP/HTTPS
-timeouts, and separate 3-minute and 5-minute deadlines. An index or download
-failure stops before dpkg. Image builds use a temporary HTTPS copy of Ubuntu's
-sources with the existing CA mount and preserved archive keyring. The hosted
-steps use the runner's original sources. No additional mirror is configured.
-The local APT regressions also exercise real rejection of unsigned metadata,
-expired signed indexes, and a package whose bytes do not match its signed index.
+Hosted dependency steps and system/ARM image builds use the same APT helper.
+It logs index refresh, package download and local install separately. Each
+network phase allows one native retry and 15-second HTTP/HTTPS I/O timeouts.
+The index and download phases have independent 3- and 5-minute wall deadlines.
+If the primary returns a recognized transport error or reaches a deadline
+without an APT error, one reserve can be tried. With a direct Ubuntu URI it
+uses the Canonical archive/security endpoints. With a runner mirrorlist it
+copies the list and excludes only one positively identified host. Each
+attempt uses its own temporary lists and archives; dpkg runs only after all
+packages are downloaded. The reserve preserves the Ubuntu archive keyring
+and caps signed security and updates index ages at 48 and 72 hours respectively.
+Invalid signatures, expired indexes, hash mismatches and unclassified APT
+errors stop the job. System sources are never written. Image builds retain
+their temporary HTTPS source copy and CA mount; a Canonical primary is not
+retried as its own reserve.
 
 Static runs Bash syntax, ShellCheck, Python syntax, SHA256-pinned actionlint,
 offline documentation/pin consistency and CI meta-tests. `tests/suites.json` and
