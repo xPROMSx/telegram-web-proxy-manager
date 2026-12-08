@@ -26,6 +26,8 @@ done
 shift
 network=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
 log=$work/apt.log
+security_age=172800
+updates_age=259200
 
 filter_mirrors() {
     local original=$1 filtered=$2 failed_host candidates
@@ -68,11 +70,18 @@ filter_mirrors() {
 copy_main_sources() {
     local main=$1 mirror=$2
     if [[ ! -e $main ]]; then
-        : > "$work/reserve/sources.list"
-        return
+        : > "$work/reserve/sources.list" || return
+        return 3
     fi
-    # Only the URI token of a recognized one-line Ubuntu entry can change.
-    awk -v mirror="$mirror" -v filtered="mirror+file:$work/reserve/mirrors.txt" '
+    awk -v mirror="$mirror" -v filtered="mirror+file:$work/reserve/mirrors.txt" \
+        -v security_age="$security_age" -v updates_age="$updates_age" '
+        function set_option(options, key, value, re) {
+            re = "(^|[ \t]+)" key "=[^ \t]+"
+            if (options ~ re) gsub(re, " " key "=" value, options)
+            else options = options " " key "=" value
+            sub(/^[ \t]+/, "", options)
+            return options
+        }
         /^[[:space:]]*deb(-src)?[[:space:]]/ {
             match($0, /^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?/)
             prefix = substr($0, 1, RLENGTH)
@@ -80,18 +89,44 @@ copy_main_sources() {
             split(rest, fields, /[[:space:]]+/)
             uri = fields[1]
             if (mirror != "" && uri == mirror) uri = filtered
-            else if (uri ~ /^https?:\/\/([a-z0-9-]+\.)+(archive\.ubuntu\.com)\/ubuntu\/?$/) {
+            else if (uri ~ /^https?:\/\/([a-z0-9-]+\.)+archive\.ubuntu\.com\/ubuntu\/?$/) {
                 host = fields[2] ~ /-security$/ ? "security" : "archive"
                 uri = "https://" host ".ubuntu.com/ubuntu/"
+            } else if (uri !~ /^https?:\/\/(archive|security)\.ubuntu\.com\/ubuntu\/?$/) {
+                print
+                next
+            }
+            if (uri != fields[1]) changed = 1
+
+            max = fields[2] ~ /-security$/ ? security_age : (fields[2] ~ /-updates$/ ? updates_age : 0)
+            if (max) {
+                options = ""
+                if (match(prefix, /\[[^]]*\]/)) {
+                    options = substr(prefix, RSTART + 1, RLENGTH - 2)
+                    prefix = substr(prefix, 1, RSTART - 1)
+                }
+                count = split(options, tokens, /[ \t]+/)
+                for (i = 1; i <= count; i++) {
+                    if (tokens[i] !~ /^valid-until-max=/) continue
+                    limit = substr(tokens[i], length("valid-until-max=") + 1)
+                    if (limit !~ /^[0-9]+$/) { invalid = 1; exit }
+                    if (limit + 0 > 0 && limit + 0 < max) max = limit + 0
+                }
+                if (options ~ /(^|[ \t]+)check-date=/) options = set_option(options, "check-date", "yes")
+                if (options ~ /(^|[ \t]+)valid-until-min=/) options = set_option(options, "valid-until-min", 0)
+                options = set_option(options, "check-valid-until", "yes")
+                options = set_option(options, "valid-until-max", max)
+                prefix = prefix "[" options "] "
             }
             $0 = prefix uri substr(rest, length(fields[1]) + 1)
         }
         { print }
+        END { if (invalid) exit 2; if (!changed) exit 3 }
     ' "$main" > "$work/reserve/sources.list"
 }
 
 prepare_reserve() {
-    local sources=$work/reserve/sources mirror original main config status=0
+    local sources=$work/reserve/sources mirror original main config status=0 main_status=0
     [[ -f $source_dir/ubuntu.sources ]] || return 1
     mkdir -p "$sources" && cp -r "$source_dir/." "$sources/" || return
     config=$(apt-config "${apt[@]:1}" shell main Dir::Etc::sourcelist/f) || return
@@ -104,10 +139,12 @@ prepare_reserve() {
         [[ $original == /* && $original != *$'\n'* && -r $original ]] || return 1
         filter_mirrors "$original" "$work/reserve/mirrors.txt" || return
     fi
-    copy_main_sources "$main" "$mirror" || return
+    copy_main_sources "$main" "$mirror" || main_status=$?
+    (( main_status == 0 || main_status == 3 )) || return "$main_status"
     # Replace only the URI in the Ubuntu deb822 stanzas. Keep the suites,
     # components and Ubuntu archive keyring, and leave other sources alone.
-    awk -v mirror="$mirror" -v filtered="mirror+file:$work/reserve/mirrors.txt" '
+    awk -v mirror="$mirror" -v filtered="mirror+file:$work/reserve/mirrors.txt" \
+        -v security_age="$security_age" -v updates_age="$updates_age" '
         BEGIN { RS=""; ORS="\n\n" }
         !/(^|\n)URIs:/ { print; next }
         {
@@ -135,7 +172,7 @@ prepare_reserve() {
                 sub(/(^|\n)Suites:[^\n]+/, "\nSuites: " suite, content)
                 sub(/^\n/, "", content)
                 # Bound signed index age even when upstream omits Valid-Until.
-                max = host == "security" ? 172800 : (suite ~ /-updates$/ ? 259200 : 0)
+                max = host == "security" ? security_age : (suite ~ /-updates$/ ? updates_age : 0)
                 if (max) {
                     if (match(content, /\nValid-Until-Max:[ \t]*[0-9]+/)) {
                         limit = substr(content, RSTART, RLENGTH)
@@ -152,7 +189,7 @@ prepare_reserve() {
         END { if (invalid) exit 2; if (!changed) exit 3 }
     ' "$source_dir/ubuntu.sources" > "$sources/ubuntu.sources" || status=$?
     if (( status == 3 )); then
-        [[ -f $main ]] && ! cmp -s "$main" "$work/reserve/sources.list"
+        (( main_status == 0 ))
     else
         return "$status"
     fi

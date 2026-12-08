@@ -57,7 +57,8 @@ attempt uses its own temporary index and archive directories. The reserve also
 uses temporary copies of both source locations. It redirects recognized regional
 Ubuntu entries in the main sources.list and preserves unrelated entries.
 Local installation starts only after all packages are downloaded. The reserve preserves the Ubuntu archive keyring
-and caps signed deb822 security and updates index ages at 48 and 72 hours respectively.
+and caps signed Ubuntu security and updates index ages at 48 and 72 hours
+respectively in both source formats.
 Invalid signatures, expired indexes, hash mismatches and unclassified APT
 errors stop the job. System sources are never written. Image builds retain
 their temporary HTTPS source copy and CA mount; a Canonical primary is not

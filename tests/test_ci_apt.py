@@ -180,6 +180,31 @@ fi''',
                 self.assertIn('/reserve/sources.list', calls[-4])
                 self.assertIn('/reserve/sources.list', calls[-1])
 
+    def test_legacy_reserve_caps_security_and_updates(self):
+        regional = 'http://us-west-2.ec2.archive.ubuntu.com/ubuntu/'
+        security = f'deb {regional} noble-security main'
+        updates = (f'deb [arch=amd64 signed-by=/fixture.gpg valid-until-max=90000] '
+                   f'{regional} noble-updates universe')
+        canonical = 'deb https://archive.ubuntu.com/ubuntu/ noble-updates main'
+        third_party = 'deb [valid-until-max=400000] https://packages.example.invalid/ubuntu noble-security main'
+        bounded_security = ('deb [check-valid-until=yes valid-until-max=172800] '
+                            'https://security.ubuntu.com/ubuntu/ noble-security main')
+        bounded_updates = ('deb [arch=amd64 signed-by=/fixture.gpg valid-until-max=90000 check-valid-until=yes] '
+                           'https://archive.ubuntu.com/ubuntu/ noble-updates universe')
+        bounded_canonical = ('deb [check-valid-until=yes valid-until-max=259200] '
+                             'https://archive.ubuntu.com/ubuntu/ noble-updates main')
+        for primary, reserve in (
+            ([security], [bounded_security]),
+            ([canonical], [bounded_canonical]),
+            ([third_party], [third_party]),
+            ([security, updates, third_party], [bounded_security, bounded_updates, third_party]),
+        ):
+            with self.subTest(primary=primary):
+                failure = 'E: Failed to fetch http://primary.invalid/index  Connection timed out'
+                result, _ = self.run_apt('update', 100, failure, main='\n'.join(primary)+'\n',
+                                         expected_main='\n'.join(reserve)+'\n')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_ambiguous_mirrorlist_reports_only_candidate_hosts(self):
         message = ('Get:1 http://primary.invalid/ubuntu/path noble package\n'
                    'Get:2 http://secondary.invalid/ubuntu/other noble package')
@@ -247,7 +272,7 @@ fi''',
 
     @unittest.skipUnless(Path('/usr/bin/apt-get').exists() and shutil.which('gpg'),
                          'requires system APT and GnuPG')
-    def test_real_apt_rejects_expired_indexes_and_corrupt_packages(self):
+    def test_real_apt_enforces_expiry_age_and_package_hashes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             root.chmod(0o755)
@@ -267,7 +292,6 @@ fi''',
             config.write_text('Dir::Etc::Parts "-"; Dir::Etc::main "-";\n'
                               'Dir::Cache::pkgcache ""; Dir::Cache::srcpkgcache "";\n')
             source = root / 'fixture.list'
-            source.write_text(f'deb [arch=amd64 signed-by={keyring}] file:{root}/repo stable main\n')
             status = root / 'status'
             status.touch()
             package = 'pool/twpm-ci-apt-fixture.deb'
@@ -281,28 +305,59 @@ fi''',
                 f'Filename: {package}\nSize: 5\nSHA256: {expected}\n'
             ).encode()
             (dist / index).write_bytes(packages)
-            for expired in (True, False):
-                with self.subTest(expired=expired):
+            parts = root / 'parts'
+            parts.mkdir()
+            other = root / 'other/dists/stable'
+            (other / index).parent.mkdir(parents=True)
+            (other / index).write_bytes(packages)
+            (root / 'other/pool').symlink_to(root / 'repo/pool')
+            cases = (
+                (48, -1, None, 'is expired'),
+                (48, 1, None, 'Hash Sum mismatch'),
+                (60, None, None, 'Hash Sum mismatch'),
+                (60, None, 172800, 'is expired'),
+                (60, None, 259200, 'Hash Sum mismatch'),
+                (84, None, 259200, 'is expired'),
+            )
+            for hours, valid_days, max_age, diagnostic in cases:
+                with self.subTest(hours=hours, valid_days=valid_days, max_age=max_age):
+                    options = f'arch=amd64 signed-by={keyring}'
+                    if max_age:
+                        options += f' check-valid-until=yes valid-until-max={max_age}'
+                    source.write_text(f'deb [{options}] file:{root}/repo stable main\n')
                     now = datetime.now(timezone.utc)
-                    date = format_datetime(now - timedelta(days=2), usegmt=True)
-                    valid = format_datetime(now + timedelta(days=(-1 if expired else 1)), usegmt=True)
+                    date = format_datetime(now - timedelta(hours=hours), usegmt=True)
+                    valid = ''
+                    if valid_days is not None:
+                        valid = 'Valid-Until: ' + format_datetime(now + timedelta(days=valid_days), usegmt=True) + '\n'
                     release = dist / 'Release'
                     release.write_text(
                         'Suite: stable\nCodename: stable\nArchitectures: amd64\nComponents: main\n'
-                        f'Date: {date}\nValid-Until: {valid}\nSHA256:\n'
+                        f'Date: {date}\n{valid}SHA256:\n'
                         f' {hashlib.sha256(packages).hexdigest()} {len(packages)} {index}\n'
                     )
                     subprocess.run([*gpg, '--yes', '--output', str(dist / 'InRelease'),
                                     '--clearsign', str(release)],
                                    check=True, capture_output=True, timeout=5)
+                    if hours == 60:
+                        fresh = other / 'Release'
+                        fresh.write_text(release.read_text().replace(date, format_datetime(now, usegmt=True)))
+                        subprocess.run([*gpg, '--yes', '--output', str(other / 'InRelease'),
+                                        '--clearsign', str(fresh)],
+                                       check=True, capture_output=True, timeout=5)
+                        (parts / 'other.sources').write_text(
+                            f'Types: deb\nURIs: file:{root}/other\nSuites: stable\n'
+                            f'Components: main\nSigned-By: {keyring}\nValid-Until-Max: 172800\n'
+                        )
                     result = subprocess.run(
                         ['bash', str(ROOT / 'tests/ci_apt.sh'), '/usr/bin/apt-get',
-                         '-o', f'Dir::Etc::sourcelist={source}', '-o', 'Dir::Etc::sourceparts=-',
+                         '-o', f'Dir::Etc::sourcelist={source}',
+                         '-o', f'Dir::Etc::sourceparts={parts if hours == 60 else "-"}',
                          '-o', f'Dir::State::lists={root}/lists', '-o', f'Dir::State::status={status}',
                          '-o', f'Dir::Cache::archives={root}/archives', '--', 'twpm-ci-apt-fixture'],
                         env={**os.environ, 'LC_ALL': 'C', 'APT_CONFIG': str(config)},
                         capture_output=True, text=True, timeout=20,
                     )
                     self.assertEqual(result.returncode, 100, result.stdout + result.stderr)
-                    self.assertIn('is expired' if expired else 'Hash Sum mismatch', result.stdout)
+                    self.assertIn(diagnostic, result.stdout)
                     self.assertNotIn('APT local install:', result.stderr)
