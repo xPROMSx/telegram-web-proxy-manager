@@ -42,6 +42,14 @@ ARM no longer depends on a completed QEMU job:
 its image keeps the same userspace/loader/qemu-user contract without a boot kernel.
 The GitHub runner remains Ubuntu 24.04; primary Ubuntu 26.04 is a real guest.
 
+Hosted dependency steps and the system/ARM image builds use the same APT
+helper. It logs wall time for index refresh, package download and local install
+separately. Network phases use one native APT retry, 15-second HTTP/HTTPS
+timeouts, and separate 3-minute and 5-minute deadlines. An index or download
+failure stops before dpkg. Image builds use a temporary HTTPS copy of Ubuntu's
+sources with the existing CA mount and preserved archive keyring. The hosted
+steps use the runner's original sources. No additional mirror is configured.
+
 Static runs Bash syntax, ShellCheck, Python syntax, SHA256-pinned actionlint,
 offline documentation/pin consistency and CI meta-tests. `tests/suites.json` and
 `tests/ci_manifest.py` check complete inventory, unittest discovery, explicit
