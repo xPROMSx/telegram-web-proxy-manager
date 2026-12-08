@@ -1,5 +1,9 @@
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -80,3 +84,65 @@ done''',
             self.assertEqual(result.returncode, 100, result.stdout + result.stderr)
             self.assertIn('is not signed', result.stderr)
             self.assertNotIn('APT package download:', result.stderr)
+
+    @unittest.skipUnless(Path('/usr/bin/apt-get').exists() and shutil.which('gpg'),
+                         'requires system APT and GnuPG')
+    def test_real_apt_rejects_expired_indexes_and_corrupt_packages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            root.chmod(0o755)
+            for directory in ('keys', 'lists/partial', 'archives/partial',
+                              'repo/dists/stable/main/binary-amd64', 'repo/pool'):
+                (root / directory).mkdir(parents=True)
+            (root / 'keys').chmod(0o700)
+            gpg = ['gpg', '--homedir', str(root / 'keys'), '--batch']
+            subprocess.run(
+                [*gpg, '--pinentry-mode', 'loopback', '--passphrase', '',
+                 '--quick-generate-key', 'APT CI fixture <apt@example.invalid>', 'ed25519', 'sign', '1d'],
+                check=True, capture_output=True, timeout=15,
+            )
+            keyring = root / 'fixture.gpg'
+            keyring.write_bytes(subprocess.check_output([*gpg, '--export'], timeout=5))
+            config = root / 'apt.conf'
+            config.write_text('Dir::Etc::Parts "-"; Dir::Etc::main "-";\n'
+                              'Dir::Cache::pkgcache ""; Dir::Cache::srcpkgcache "";\n')
+            source = root / 'fixture.list'
+            source.write_text(f'deb [arch=amd64 signed-by={keyring}] file:{root}/repo stable main\n')
+            status = root / 'status'
+            status.touch()
+            package = 'pool/twpm-ci-apt-fixture.deb'
+            (root / 'repo' / package).write_bytes(b'wrong')
+            expected = hashlib.sha256(b'right').hexdigest()
+            index = 'main/binary-amd64/Packages'
+            dist = root / 'repo/dists/stable'
+            packages = (
+                'Package: twpm-ci-apt-fixture\nVersion: 1\nArchitecture: amd64\n'
+                'Maintainer: CI Fixture <apt@example.invalid>\nDescription: APT negative fixture\n'
+                f'Filename: {package}\nSize: 5\nSHA256: {expected}\n'
+            ).encode()
+            (dist / index).write_bytes(packages)
+            for expired in (True, False):
+                with self.subTest(expired=expired):
+                    now = datetime.now(timezone.utc)
+                    date = format_datetime(now - timedelta(days=2), usegmt=True)
+                    valid = format_datetime(now + timedelta(days=(-1 if expired else 1)), usegmt=True)
+                    release = dist / 'Release'
+                    release.write_text(
+                        'Suite: stable\nCodename: stable\nArchitectures: amd64\nComponents: main\n'
+                        f'Date: {date}\nValid-Until: {valid}\nSHA256:\n'
+                        f' {hashlib.sha256(packages).hexdigest()} {len(packages)} {index}\n'
+                    )
+                    subprocess.run([*gpg, '--yes', '--output', str(dist / 'InRelease'),
+                                    '--clearsign', str(release)],
+                                   check=True, capture_output=True, timeout=5)
+                    result = subprocess.run(
+                        ['bash', str(ROOT / 'tests/ci_apt.sh'), '/usr/bin/apt-get',
+                         '-o', f'Dir::Etc::sourcelist={source}', '-o', 'Dir::Etc::sourceparts=-',
+                         '-o', f'Dir::State::lists={root}/lists', '-o', f'Dir::State::status={status}',
+                         '-o', f'Dir::Cache::archives={root}/archives', '--', 'twpm-ci-apt-fixture'],
+                        env={**os.environ, 'LC_ALL': 'C', 'APT_CONFIG': str(config)},
+                        capture_output=True, text=True, timeout=20,
+                    )
+                    self.assertEqual(result.returncode, 100, result.stdout + result.stderr)
+                    self.assertIn('is expired' if expired else 'Hash Sum mismatch', result.stderr)
+                    self.assertNotIn('APT local install:', result.stderr)

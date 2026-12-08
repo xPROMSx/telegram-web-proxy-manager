@@ -49,6 +49,8 @@ timeouts, and separate 3-minute and 5-minute deadlines. An index or download
 failure stops before dpkg. Image builds use a temporary HTTPS copy of Ubuntu's
 sources with the existing CA mount and preserved archive keyring. The hosted
 steps use the runner's original sources. No additional mirror is configured.
+The local APT regressions also exercise real rejection of unsigned metadata,
+expired signed indexes, and a package whose bytes do not match its signed index.
 
 Static runs Bash syntax, ShellCheck, Python syntax, SHA256-pinned actionlint,
 offline documentation/pin consistency and CI meta-tests. `tests/suites.json` and
