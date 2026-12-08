@@ -12,22 +12,31 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AptTests(unittest.TestCase):
-    def run_apt(self, failure='', status=100, message='', reserve_status=0, mirrorlist=False):
+    def run_apt(self, failure='', status=100, message='', reserve_status=0, mirrorlist=False,
+                main=None, expected_main=''):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             trace = path / 'trace'
             sources = path / 'sourceparts'
             sources.mkdir()
+            main_file = path / 'sources.list'
+            if main is not None:
+                main_file.write_text(main)
+            expected_main_file = path / 'expected-main'
+            expected_main_file.write_text(expected_main)
             mirrors = path / 'apt-mirrors.txt'
             original_mirrors = ('http://primary.invalid/ubuntu/\tpriority:1\n'
                                 'https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
                                 'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
+            original_mirrors += 'http://secondary.invalid/ubuntu/\tpriority:4\n'
             mirrors.write_text(original_mirrors)
-            uri = f'mirror+file:{mirrors}' if mirrorlist else 'http://primary.invalid/ubuntu/'
+            uri = f'mirror+file:{mirrors}' if mirrorlist else 'http://azure.archive.ubuntu.com/ubuntu/'
             original = (f'Types: deb\nURIs: {uri}\n'
                         'Suites: noble noble-updates noble-security\nComponents: main\n'
                         'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
-            (sources / 'ubuntu.sources').write_text(original)
+            stanza = ('Types: deb\nURIs: https://packages.example.invalid/ubuntu\n'
+                      'Suites: noble\nComponents: main\n')
+            (sources / 'ubuntu.sources').write_text(original + '\n' + stanza)
             for name, script in {
                 'timeout': '''printf "timeout %s %s %s\\n" "$1" "$2" "$3" >> "$TRACE"
 shift 3
@@ -40,8 +49,10 @@ case "$*" in
     */reserve/sources*) reserve=yes ;;
     *) reserve=no ;;
 esac
+copied_main=
 for arg do
     case "$arg" in
+        Dir::Etc::sourcelist=*/reserve/sources.list) copied_main=${arg#*=} ;;
         Dir::Etc::sourceparts=*/reserve/sources)
             if [ "$MIRRORLIST" = 1 ]; then
                 filtered=$(sed -n 's/^URIs: mirror+file://p' "${arg#*=}/ubuntu.sources" | sort -u)
@@ -51,12 +62,14 @@ for arg do
                 grep -Fxq 'URIs: https://archive.ubuntu.com/ubuntu/' "${arg#*=}/ubuntu.sources" &&
                 grep -Fxq 'URIs: https://security.ubuntu.com/ubuntu/' "${arg#*=}/ubuntu.sources" || exit 99
             fi
+            grep -Fxq 'URIs: https://packages.example.invalid/ubuntu' "${arg#*=}/ubuntu.sources" &&
             grep -Fxq 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' "${arg#*=}/ubuntu.sources" &&
             grep -Fxq 'Valid-Until-Max: 172800' "${arg#*=}/ubuntu.sources" &&
             grep -Fxq 'Valid-Until-Max: 259200' "${arg#*=}/ubuntu.sources" || exit 99 ;;
     esac
     if [ "$arg" = "$FAILURE" ]; then
         if [ "$reserve" = yes ]; then
+            [ -n "$copied_main" ] && cmp -s "$copied_main" "$EXPECTED_MAIN" || exit 97
             if [ "$RESERVE_STATUS" -ne 0 ]; then printf '%s\n' "$MESSAGE" >&2; fi
             exit "$RESERVE_STATUS"
         fi
@@ -66,7 +79,10 @@ for arg do
         fi
         exit "$STATUS"
     fi
-done''',
+done
+if [ "$reserve" = yes ]; then
+    [ -n "$copied_main" ] && cmp -s "$copied_main" "$EXPECTED_MAIN" || exit 97
+fi''',
             }.items():
                 tool = path / name
                 tool.write_text('#!/bin/sh\n' + script + '\n')
@@ -75,18 +91,23 @@ done''',
             filtered.write_text(original_mirrors.split('\n', 1)[1])
             result = subprocess.run(
                 ['bash', str(ROOT / 'tests/ci_apt.sh'), 'apt-get',
-                 '-o', 'Acquire::https::CaInfo=/tmp/system-ca', '--',
+                 '-o', 'Acquire::https::CaInfo=/tmp/system-ca',
+                 '-o', f'Dir::Etc::sourcelist={main_file}', '--',
                  '--no-install-recommends', 'conntrack', 'certbot'],
                 env={**os.environ, 'PATH': f'{path}:{os.environ["PATH"]}',
                      'TRACE': str(trace), 'FAILURE': failure, 'STATUS': str(status),
                      'CI_APT_SOURCEPARTS': str(sources), 'MESSAGE': message,
                      'RESERVE_STATUS': str(reserve_status), 'TMPDIR': tmp,
                      'MIRRORS': str(mirrors), 'MIRRORLIST': str(int(mirrorlist)),
-                     'FILTERED': str(filtered)},
+                     'FILTERED': str(filtered), 'EXPECTED_MAIN': str(expected_main_file)},
                 capture_output=True, text=True, timeout=5,
             )
-            self.assertEqual((sources / 'ubuntu.sources').read_text(), original)
+            self.assertEqual((sources / 'ubuntu.sources').read_text(), original + '\n' + stanza)
             self.assertEqual(mirrors.read_text(), original_mirrors)
+            if main is None:
+                self.assertFalse(main_file.exists())
+            else:
+                self.assertEqual(main_file.read_text(), main)
             self.assertFalse(list(path.glob('twpm-apt.*')))
             return result, trace.read_text().splitlines() if trace.exists() else []
 
@@ -145,6 +166,44 @@ done''',
         self.assertEqual(result.returncode, 124, result.stderr)
         self.assertEqual(len(calls), 4)
         self.assertNotIn('switching to reserve', result.stderr)
+
+    def test_reserve_isolates_legacy_main_source(self):
+        regional = 'deb [arch=amd64] http://us-west-2.ec2.archive.ubuntu.com/ubuntu/ noble main # ubuntu'
+        canonical = regional.replace('http://us-west-2.ec2.archive.ubuntu.com', 'https://archive.ubuntu.com')
+        foreign = 'deb [arch=amd64] https://packages.example.invalid/ubuntu noble main'
+        for original, expected in ((None, ''), ('', ''), (regional+'\n', canonical+'\n'),
+                                   (regional+'\n'+foreign+'\n', canonical+'\n'+foreign+'\n')):
+            with self.subTest(original=original):
+                failure = 'E: Failed to fetch http://primary.invalid/index  Connection timed out'
+                result, calls = self.run_apt('update', 100, failure, main=original, expected_main=expected)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('/reserve/sources.list', calls[-4])
+                self.assertIn('/reserve/sources.list', calls[-1])
+
+    def test_ambiguous_mirrorlist_reports_only_candidate_hosts(self):
+        message = ('Get:1 http://primary.invalid/ubuntu/path noble package\n'
+                   'Get:2 http://secondary.invalid/ubuntu/other noble package')
+        result, calls = self.run_apt('--download-only', 124, message, mirrorlist=True)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertEqual(len(calls), 4)
+        self.assertIn('ambiguous mirrorlist hosts: primary.invalid, secondary.invalid', result.stderr)
+        self.assertNotIn('/ubuntu/', result.stderr)
+        self.assertNotIn('switching to reserve', result.stderr)
+
+    def test_fatal_diagnostics_prevent_fallback_even_with_transport_error(self):
+        network = 'E: Failed to fetch http://primary.invalid/index  Connection timed out\n'
+        for diagnostic in (
+            "W: GPG error: http://primary.invalid noble InRelease: The following signatures couldn't be verified: NO_PUBKEY 0123456789ABCDEF",
+            "E: The repository 'http://primary.invalid noble InRelease' is not signed.",
+            'E: Failed to fetch http://primary.invalid/pool/pkg.deb  Hash Sum mismatch',
+            'E: Failed to fetch http://primary.invalid/index  Could not handshake: Error in the certificate verification.',
+            'Error: Unexpected APT diagnostic',
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                result, calls = self.run_apt('update', 100, network + diagnostic)
+                self.assertEqual(result.returncode, 100, result.stderr)
+                self.assertEqual(len(calls), 2)
+                self.assertNotIn('switching to reserve', result.stderr)
 
     def test_reserve_failure_stops_before_install(self):
         error = 'E: Failed to fetch http://primary.invalid/index  Temporary failure resolving host'

@@ -28,25 +28,29 @@ network=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::T
 log=$work/apt.log
 
 filter_mirrors() {
-    local original=$1 filtered=$2 failed_host
+    local original=$1 filtered=$2 failed_host candidates
     # Require one identifiable failing host from the configured list. APT
     # reports the actual HTTP URI even when the source uses mirror+file.
-    failed_host=$(awk -v status="$phase_status" '
+    candidates=$(awk -v status="$phase_status" '
         function host(uri) { sub(/^https?:\/\//, "", uri); sub(/\/.*/, "", uri); return uri }
         FNR == NR {
             if ($1 ~ /^https?:\/\//) listed[host($1)] = 1
             next
         }
-        /^E: Failed to fetch / || (status == 124 && /^(Get|Ign|Err):/) {
+        /^(E|Error): Failed to fetch / || (status == 124 && /^(Get|Ign|Err):/) {
             for (i = 1; i <= NF; i++)
-                if ($i ~ /^https?:\/\// && listed[host($i)]) observed[host($i)] = 1
+                if ($i ~ /^https?:\/\// && listed[host($i)] &&
+                    host($i) ~ /^[a-zA-Z0-9.-]+(:[0-9]+)?$/) observed[host($i)] = 1
         }
-        END {
-            for (name in observed) { selected = name; count++ }
-            if (count != 1) exit 1
-            print selected
-        }
-    ' "$original" "$log") || return
+        END { for (name in observed) print name }
+    ' "$original" "$log" | sort) || return
+    case "$candidates" in
+        '') printf 'APT found no mirrorlist host in the failed phase\n' >&2; return 1 ;;
+        *$'\n'*)
+            printf 'APT ambiguous mirrorlist hosts: %s\n' "${candidates//$'\n'/, }" >&2
+            return 1 ;;
+        *) failed_host=$candidates ;;
+    esac
     awk -v failed="$failed_host" '
         {
             uri = $1
@@ -61,23 +65,61 @@ filter_mirrors() {
     printf 'APT reserve excludes mirrorlist host %s\n' "$failed_host" >&2
 }
 
+copy_main_sources() {
+    local main=$1 mirror=$2
+    if [[ ! -e $main ]]; then
+        : > "$work/reserve/sources.list"
+        return
+    fi
+    # Only the URI token of a recognized one-line Ubuntu entry can change.
+    awk -v mirror="$mirror" -v filtered="mirror+file:$work/reserve/mirrors.txt" '
+        /^[[:space:]]*deb(-src)?[[:space:]]/ {
+            match($0, /^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?/)
+            prefix = substr($0, 1, RLENGTH)
+            rest = substr($0, RLENGTH + 1)
+            split(rest, fields, /[[:space:]]+/)
+            uri = fields[1]
+            if (mirror != "" && uri == mirror) uri = filtered
+            else if (uri ~ /^https?:\/\/([a-z0-9-]+\.)+(archive\.ubuntu\.com)\/ubuntu\/?$/) {
+                host = fields[2] ~ /-security$/ ? "security" : "archive"
+                uri = "https://" host ".ubuntu.com/ubuntu/"
+            }
+            $0 = prefix uri substr(rest, length(fields[1]) + 1)
+        }
+        { print }
+    ' "$main" > "$work/reserve/sources.list"
+}
+
 prepare_reserve() {
-    local sources=$work/reserve/sources mirror original
+    local sources=$work/reserve/sources mirror original main config status=0
     [[ -f $source_dir/ubuntu.sources ]] || return 1
     mkdir -p "$sources" && cp -r "$source_dir/." "$sources/" || return
+    config=$(apt-config "${apt[@]:1}" shell main Dir::Etc::sourcelist/f) || return
+    [[ $config == "main='"*"'" ]] || return 1
+    main=${config#"main='"}
+    main=${main%"'"}
     mirror=$(awk '/^URIs: mirror\+file:/ { print $2 }' "$source_dir/ubuntu.sources" | sort -u)
     if [[ -n $mirror ]]; then
         original=${mirror#mirror+file:}
         [[ $original == /* && $original != *$'\n'* && -r $original ]] || return 1
         filter_mirrors "$original" "$work/reserve/mirrors.txt" || return
     fi
+    copy_main_sources "$main" "$mirror" || return
     # Replace only the URI in the Ubuntu deb822 stanzas. Keep the suites,
     # components and Ubuntu archive keyring, and leave other sources alone.
     awk -v mirror="$mirror" -v filtered="mirror+file:$work/reserve/mirrors.txt" '
         BEGIN { RS=""; ORS="\n\n" }
         !/(^|\n)URIs:/ { print; next }
         {
-            if (!match($0, /(^|\n)Suites:[^\n]+/)) exit 2
+            match($0, /(^|\n)URIs:[^\n]+/)
+            old = substr($0, RSTART, RLENGTH)
+            sub(/^\n/, "", old)
+            if (old != "URIs: " mirror &&
+                old !~ /^URIs: https?:\/\/(([a-z0-9-]+\.)*archive|security)\.ubuntu\.com\/ubuntu\/?$/) {
+                print
+                next
+            }
+            if (!match($0, /(^|\n)Suites:[^\n]+/)) { invalid = 1; exit }
             suites = substr($0, RSTART, RLENGTH)
             sub(/^\n?Suites:[ \t]+/, "", suites)
             count = split(suites, names, /[ \t]+/)
@@ -87,12 +129,7 @@ prepare_reserve() {
                 content = $0
                 host = suite ~ /-security$/ ? "security" : "archive"
                 uri = "URIs: https://" host ".ubuntu.com/ubuntu/"
-                match(content, /(^|\n)URIs:[^\n]+/)
-                old = substr(content, RSTART, RLENGTH)
-                sub(/^\n/, "", old)
-                if (old ~ /^URIs: https?:\/\/ports\.ubuntu\.com\//) uri = old
-                else if (old == "URIs: " mirror) uri = "URIs: " filtered
-                else if (old ~ /^URIs: mirror/) exit 2
+                if (old == "URIs: " mirror) uri = "URIs: " filtered
                 if (old != uri && old "/" != uri) changed = 1
                 sub(/(^|\n)URIs:[^\n]+/, "\n" uri, content)
                 sub(/(^|\n)Suites:[^\n]+/, "\nSuites: " suite, content)
@@ -112,8 +149,13 @@ prepare_reserve() {
                 print content
             }
         }
-        END { if (!changed) exit 1 }
-    ' "$source_dir/ubuntu.sources" > "$sources/ubuntu.sources"
+        END { if (invalid) exit 2; if (!changed) exit 3 }
+    ' "$source_dir/ubuntu.sources" > "$sources/ubuntu.sources" || status=$?
+    if (( status == 3 )); then
+        [[ -f $main ]] && ! cmp -s "$main" "$work/reserve/sources.list"
+    else
+        return "$status"
+    fi
 }
 
 can_switch() {
@@ -121,9 +163,12 @@ can_switch() {
     # APT error. Authentication, integrity and unclassified failures stop.
     awk -v status="$1" '
         function network(s) {
-            return s ~ /Connection (timed out|failed|refused|reset)|Could not connect|Unable to connect|Could not resolve|Temporary failure resolving|Network is unreachable|Connection reset by peer/
+            sub(/^[EW]: Failed to fetch [^ \t]+[ \t]+/, "", s)
+            sub(/^[ \t]+/, "", s)
+            return s ~ /^(Connection (timed out|failed|refused|reset)|Could not connect|Unable to connect|Could not resolve|Temporary failure resolving|Cannot initiate the connection|Network is unreachable)/
         }
-        /^Err:/ { pending = 1; next }
+        { sub(/^Error: /, "E: "); sub(/^Warning: /, "W: ") }
+        /^Err:/ { if (pending) bad = 1; pending = 1; next }
         pending {
             if (network($0)) seen = 1
             else bad = 1
@@ -155,7 +200,8 @@ fetch() {
     mkdir -p "$work/$origin/"{lists,archives} || return
     cache=(-o "Dir::State::lists=$work/$origin/lists" -o "Dir::Cache::archives=$work/$origin/archives")
     if [[ $origin == reserve ]]; then
-        cache+=(-o "Dir::Etc::sourceparts=$work/reserve/sources")
+        cache+=(-o "Dir::Etc::sourceparts=$work/reserve/sources"
+                -o "Dir::Etc::sourcelist=$work/reserve/sources.list")
     fi
     phase='index update'
     TIMEFORMAT="APT $phase ($origin): %R s"

@@ -45,14 +45,19 @@ The GitHub runner remains Ubuntu 24.04; primary Ubuntu 26.04 is a real guest.
 Hosted dependency steps and system/ARM image builds use the same APT helper.
 It logs index refresh, package download and local install separately. Each
 network phase allows one native retry and 15-second HTTP/HTTPS I/O timeouts.
-The index and download phases have independent 3- and 5-minute wall deadlines.
+Each attempt has a 3-minute wall deadline for index refresh and a separate
+5-minute deadline for package download. The single reserve attempt uses the
+same deadlines. The two attempts can use up to 16 minutes of network-phase
+budget in total, plus shutdown grace and local installation time.
 If the primary returns a recognized transport error or reaches a deadline
 without an APT error, one reserve can be tried. With a direct Ubuntu URI it
 uses the Canonical archive/security endpoints. With a runner mirrorlist it
 copies the list and excludes only one positively identified host. Each
-attempt uses its own temporary lists and archives; dpkg runs only after all
-packages are downloaded. The reserve preserves the Ubuntu archive keyring
-and caps signed security and updates index ages at 48 and 72 hours respectively.
+attempt uses its own temporary index and archive directories. The reserve also
+uses temporary copies of both source locations. It redirects recognized regional
+Ubuntu entries in the main sources.list and preserves unrelated entries.
+Local installation starts only after all packages are downloaded. The reserve preserves the Ubuntu archive keyring
+and caps signed deb822 security and updates index ages at 48 and 72 hours respectively.
 Invalid signatures, expired indexes, hash mismatches and unclassified APT
 errors stop the job. System sources are never written. Image builds retain
 their temporary HTTPS source copy and CA mount; a Canonical primary is not
