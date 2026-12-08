@@ -76,9 +76,9 @@ under qemu-user, not a native ARM VPS/systemd acceptance.
 - `install.sh`: official manager source resolution, static pair validation, locked
   atomic installation of the manager Bash/Python pair and the canonical
   `telegram-web-proxy-manager` plus legacy `telemt-web-manager` launchers.
-  Ordinary installation resolves verified official `main` to one frozen SHA;
-  `--version` resolves only the requested published release/tag. Content versions
-  are parsed without executing candidates and must agree between Bash/Python.
+  Ordinary installation uses the latest stable published release assets.
+  `--version` selects only the requested published release. An assetless release
+  below v1.3.6 may use its exact immutable tag commit only with `--version`.
   Manager installation is distinct from updating the Telemt engine.
 - `telemt-web-manager.sh`: public menu/CLI, dependency and platform preflight,
   Install/Update/Check/Repair/Uninstall orchestration, Nginx/TLS integration and
@@ -95,6 +95,9 @@ under qemu-user, not a native ARM VPS/systemd acceptance.
   controlled fault-injection. `tests/suites.json` records execution paths.
 - `.github/workflows/checks.yml`: exact-revision plan, identity/static/regression/
   integration/system jobs and the final required gate.
+- `tools/prepare_release.py` and `.github/workflows/prepare-release.yml`: offline
+  exact-commit release assets and a manually dispatched, main-only Draft Release
+  with a verified download of the three assets. Publication is a separate action.
 - `.github/workflows/telegram-release.yml`: release announcements and manual
   notification; never invoke it as validation.
 - `docs/`: operational/security contracts, evidence, upstream sources and support
@@ -125,15 +128,14 @@ persisting a preference. Explicit CLI flags remain English. Keep translations at
 human-facing call sites; structured helper responses, state and generated configs
 are language-independent. WEB link display requires terminal stdin/stdout/stderr.
 
-- Bootstrap verifies official repository/owner identity, resolves `main` once and
-  downloads both files from the same immutable SHA. `--version` resolves only an
-  explicitly requested published release/tag. Versions are read as data, never by
-  executing candidates; Bash/Python must agree. Completion and automatic downgrade
-  protection use the actual content version (actual candidate SemVer), not a
-  historical tag name. Preserve safe paths/modes, shared lock, recovery/schema
-  barrier and atomic pair/launcher rollback; unrelated existing files must never
-  be overwritten. Bootstrap pair/launcher failures must preserve or restore the
-  previous pair.
+- Bootstrap verifies official repository/owner identity, published release
+  metadata, the exact tag commit, and release asset sizes and checksums. Both
+  program versions are read statically and must match the selected tag. Missing
+  assets fail closed except for explicit assetless releases below v1.3.6.
+  Keep the cross-major refusal before staging, same-major downgrade policy,
+  safe paths/modes, shared lock, recovery/schema barrier and atomic pair/launcher
+  rollback. A failure must preserve or restore the previous pair. Preserve
+  unrelated files.
 - Fresh Install uses the exact verified Telemt baseline artifacts. Universal Update
   discovers the newest official stable compatible release across SemVer series,
   checks provenance and isolated compatibility before activation, and preserves
@@ -233,17 +235,15 @@ approval or publish anything.
 ### Manager release versioning
 
 - The owner agrees the target manager version before preparing a release PR task.
-- Before publication the version in main must equal the release version. Always
-  synchronize `SCRIPT_VERSION` and `UPDATE_MANAGER_VERSION`, and update affected
-  tests and current documentation together.
+- The final 1.x source pair uses `1.3.6` in both `SCRIPT_VERSION` and
+  `UPDATE_MANAGER_VERSION`. Always synchronize the two fields. Future 2.0
+  development may use `(dev)` in both sources. The Release Builder accepts the
+  exact target version or matching `(dev)` placeholders and puts the numeric tag
+  version in both output files. Bootstrap installs only a numbered pair.
 - Before publication, run `bash tests/bootstrap_versions.sh --release-tag vX.Y.Z`
-  with that target tag. A tag/source mismatch must fail.
-- The version in main always shows the next release, so users who install from
-  main see a number that matches the code. The first PR after each release
-  raises the version to the next agreed number; later PRs keep it. If the target
-  changes, the owner agrees it and one PR updates every place together. Manager
-  SemVer, the Fresh Install Telemt baseline and the installed Telemt version are
-  independent.
+  on the existing target tag. It builds from that tag's exact commit and verifies
+  the two files and their checksums. Manager SemVer, the Fresh Install Telemt
+  baseline and the installed Telemt version are independent.
 - Never rewrite published tags, historical versions or existing state records
   to make them match the current manager version.
 
@@ -278,12 +278,12 @@ Telegram Manager remains an independent project. The 3X-UI menu entry
 `4. Telegram Web Proxy Manager` downloads the official root `install.sh` from
 current TWPM `main` over HTTPS on each invocation. First installation requires
 confirmation; an existing manager receives a pair update without repeating that
-confirmation. Bootstrap resolves current `main` to one exact SHA and verifies
-both components before installation, then opens the menu with terminal streams
-preserved. Equal manager versions may reinstall. Download/validation/installation
-failure preserves the previous pair and does not automatically launch it;
-manual `telegram-web-proxy-manager` remains available. Preserve this accepted
-HTTPS/current-main trust model without a fixed bootstrap pin, cache or fallback.
+confirmation. That bootstrap selects the latest stable published release assets
+and verifies the pair before installation, then opens the menu with terminal
+streams preserved. Equal manager versions may reinstall. A download, validation
+or installation failure preserves the previous pair. The manual
+`telegram-web-proxy-manager` command remains available. Keep the official HTTPS
+download of `install.sh` from current main.
 Source is never copied into the 3X-UI repository. Install, Check, Update, Repair, Uninstall and Telemt updates
 remain Telegram Manager functions. Routine manager fixes need no companion 3X-UI
 PR: each project owns its services, certificates, configuration and data.

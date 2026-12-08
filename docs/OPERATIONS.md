@@ -586,7 +586,7 @@ bash tests/upstream.sh   # Real pinned binary config healthcheck; no process sta
 bash tests/staging.sh    # Real config healthcheck; lifecycle/path/journal transport mocked
 sudo bash tests/runtime.sh # Disposable runner: actual Telemt, isolated net namespace
 bash tests/pinned.sh --versions # With TELEMT_TEST_EVIDENCE_DIR from all three layers
-bash tests/bootstrap_versions.sh # SemVer, installed parser and explicit release fixtures
+bash tests/bootstrap_versions.sh # SemVer, installed parser, cross-major barrier and exact release fixtures
 sudo bash tests/bootstrap.sh # Root-owned isolated bootstrap atomicity/release/TTY fixtures
 bash tests/conntrack.sh  # CI: sudo + isolated namespace, actual Noble nf_tables
 bash tests/nginx.sh      # nginx + libnginx-mod-stream; private ports
@@ -721,35 +721,31 @@ It first queries `xPROMSx/telegram-web-proxy-manager`. Only an actual HTTP 404
 allows fallback to `xPROMSx/telemt-web-manager`. Canonical repository metadata must
 identify the fixed repository ID 1398514078 and owner ID 102687702, one of those two
 exact names and matching GitHub URL, and a public, non-fork, active repository.
-Network errors, rate limits and malformed/foreign metadata refuse. Ordinary
-installation resolves the exact `refs/heads/main` Git ref to a validated commit
-SHA. Both program files are downloaded from that frozen SHA, never independent
-mutable `raw/main` requests. No Releases or tags API is used in this mode.
+Network errors, rate limits and malformed or foreign metadata cause refusal.
 
-`--version v1.1.0` selects only that published release, including prereleases.
-Its URL must match the selected canonical repository identity. The tag resolves
-through official Git objects to a commit SHA; annotated objects must identify
-the requested object SHA. Both files come from that immutable commit.
-Unsafe refs, failed/empty downloads and Bash/Python syntax errors cause refusal.
-The actual manager version is read statically from the shell and must match the
-helper's literal `UPDATE_MANAGER_VERSION`; downloaded programs are never executed
-for version discovery. A historical tag/content mismatch does not change the
-reported installed version. Completion prints the actual version and source SHA.
+Ordinary installation selects the latest stable published release through the
+official Releases API. It verifies release identity and publication metadata
+and resolves the release tag through official Git objects to the exact commit.
+It requires `telemt-web-manager.sh`, `safety.py` and `SHA256SUMS`. Each asset has
+a unique ID, a bounded and matching size and an official GitHub release URL.
+Downloads and redirects use verified HTTPS. The installer checks the strict
+two-entry checksum file and any asset digest supplied by GitHub. The two
+programs must pass static validation and match the release tag exactly.
+Completion prints the verified pair version and the tag's commit SHA.
 
-The quick command fetches the bootstrap itself from main; review/download it
-before execution if desired. Unpublished PR testing still requires a reviewed
-immutable checkout. Manager installation is independent from Telemt's fixed
-3.5.16 Install baseline and Universal Update's official release discovery.
-Before publishing a new manager tag, run the explicit pre-publication check:
-`bash tests/bootstrap_versions.sh --release-tag vX.Y.Z` with the agreed target tag.
-This compares the intended tag with both source versions; it does not publish
-anything and cannot prevent a tag created without running the check.
-Synchronize `SCRIPT_VERSION` and `UPDATE_MANAGER_VERSION` in the release PR
-before merge, with affected tests and current documentation. The interactive
-language selector and main menu display the manager version from `SCRIPT_VERSION`;
-this is independent of the Fresh Install baseline and installed Telemt version.
-Updating the program pair does not rewrite old receipt manager versions or
-receipt/journal/generation/LKG data, and does not run Universal Update.
+`--version v1.3.6` selects only the named published release. Historical explicit
+prereleases remain supported. For an explicit tag whose SemVer core is below
+v1.3.6, an empty asset list permits downloading the pair from that exact
+immutable tag commit, with the same static tag/version check. A partial or
+invalid asset set fails for every release. From v1.3.6 onward, assets are
+mandatory even with `--version`. Ordinary installation fails closed on any
+release or download error. In particular, while latest is the assetless
+v1.3.5, it refuses until v1.3.6 is published. The quick command still fetches the
+bootstrap script itself from main.
+
+Manager installation is independent of Telemt's fixed 3.5.16 Fresh Install
+baseline and of Universal Update. It preserves existing receipts, journal,
+generation and LKG records.
 
 Root and Python 3.11+ are required. No packages, firewall, Telemt configuration,
 Nginx, Certbot, Xray or release/tag are changed. Validate both files first, then
@@ -765,12 +761,18 @@ installed manager is read as UTF-8 text; only one exact unquoted
 fixed generated prologue is accepted. Missing,
 malformed, duplicate or ambiguous declarations fail closed, including for explicit
 updates. No installed shell content is sourced, evaluated or executed.
-Downloaded file identity and Bash/Python version consistency are validated.
-For ordinary installation, the actual candidate version below the installed SemVer is refused before
-any installation stage, directory replacement or launcher mutation. The error
-shows both versions. Equal versions can safely reinstall; newer versions update.
-An explicit valid published `--version` permits an intentional downgrade while
-retaining every validation, path, lock and rollback safeguard.
+Under the shared lock and after the recovery barrier, the installer compares
+the installed and candidate SemVer. A different major is refused before
+installation staging for both ordinary and explicit selection. To switch
+majors, close other manager sessions and complete the supported Uninstall.
+Then remove the retained, verified manager program directory
+`/opt/telemt-web-manager` and its two launchers under `/usr/local/bin` before
+performing a clean installation.
+The new installation receives a new connection link. Telemt DATA, the old
+secret and the old connection link do not migrate across majors. Within a
+major, ordinary installation refuses a downgrade and `--version` permits an
+intentional downgrade subject to the same validation and rollback safeguards.
+Equal versions can reinstall.
 
 The validated pair is staged beside `/opt/telemt-web-manager`. Linux `renameat2`
 exchanges whole directories atomically for updates; a fresh directory is renamed
@@ -797,6 +799,32 @@ bootstrap launches the menu after releasing its lock; noninteractive use or
 `--no-start` only installs the program files. CI uses root-owned temporary paths,
 release/download fixtures and a fake menu, including a failure injected after
 directory exchange; no production paths or release operations are tested.
+
+### Prepare Release
+
+The final 1.x source pair uses `1.3.6` for both version fields. Keep
+`SCRIPT_VERSION` and `UPDATE_MANAGER_VERSION` synchronized. The menu displays
+`SCRIPT_VERSION`. Future development sources may use matching `(dev)` fields.
+The offline Builder reads both program files from one exact Git commit and
+verifies that the tag resolves to it. It accepts a pair already at the target
+version or stamps matching `(dev)` fields in the output copies. It writes the
+two program files and `SHA256SUMS` to a new directory.
+
+With separate owner approval, dispatch **Prepare Release** on official
+`main` with an exact stable tag. It checks that main still points to the
+dispatched commit and that the tag and release are absent. It creates the tag,
+builds the pair, uploads a Draft Release with empty notes, then verifies
+the draft metadata, downloads its three assets and compares their bytes and
+checksums. Publication requires a separate owner action. If preparation stops
+after tag creation, use the reported step and confirmed artifact details to
+inspect the partial result before deciding how to recover.
+
+Before publication, run `bash tests/bootstrap_versions.sh --release-tag vX.Y.Z`
+against the existing target tag. This rebuilds the pair from the exact tagged
+commit and verifies both versions and checksums. Publication also requires
+Level 2 acceptance on a clean, authorized VPS using a separately agreed method
+to install the draft candidate. Bootstrap itself only consumes published
+releases.
 
 ## Advanced / manual installation
 

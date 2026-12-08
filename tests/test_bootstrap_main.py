@@ -1,8 +1,10 @@
 """Real isolated bootstrap install, with only HTTPS transport replaced by fixtures."""
+import hashlib
 import json
 import os
 import py_compile
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -10,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SHA = 'a' * 40
 REPO = 'xPROMSx/telegram-web-proxy-manager'
+ASSETS = ('SHA256SUMS', 'telemt-web-manager.sh', 'safety.py')
 
 
 @unittest.skipUnless(os.geteuid() == 0, 'root-owned installation fixture')
@@ -20,192 +23,267 @@ class MainInstall(unittest.TestCase):
         self.root = Path(self.tmp.name)
         for name in ('opt', 'bin', 'lock', 'fixtures'):
             (self.root / name).mkdir(0o700)
-        f = self.root / 'fixtures'
-        f.joinpath('repository').write_text(json.dumps(dict(id=1398514078,
+        self.fixtures = self.root / 'fixtures'
+        self.write_json('repository', dict(id=1398514078,
             full_name=REPO, name='telegram-web-proxy-manager', html_url='https://github.com/'+REPO,
-            owner=dict(id=102687702, login='xPROMSx'), private=False, fork=False, archived=False, disabled=False)))
-        f.joinpath('ref').write_text(json.dumps(dict(ref='refs/heads/main', object=dict(type='commit', sha=SHA))))
-        release = dict(tag_name='v1.1.1', draft=False, prerelease=False,
-                       published_at='2026-10-01T00:00:00Z', html_url='https://github.com/'+REPO+'/releases/tag/v1.1.1')
-        f.joinpath('releases').write_text(json.dumps([release]))
-        f.joinpath('release').write_text(json.dumps(release))
-        f.joinpath('tag').write_text(json.dumps(dict(ref='refs/tags/v1.1.1', object=dict(type='commit', sha=SHA))))
-        self.candidate('1.1.0')
+            owner=dict(id=102687702, login='xPROMSx'), private=False, fork=False, archived=False, disabled=False))
+        self.candidate('1.3.6')
 
-    def candidate(self, version):
-        f = self.root / 'fixtures'
-        text = (ROOT / 'telemt-web-manager.sh').read_text()
-        import re
-        text, count = re.subn(r'^readonly SCRIPT_VERSION=.*$', 'readonly SCRIPT_VERSION='+version, text, flags=re.M)
-        self.assertEqual(count, 1, 'fixture must change exactly one shell declaration')
-        f.joinpath('shell').write_text(text+'\ntouch "'+str(self.root / 'executed')+'"\n')
-        text, count = re.subn(r"^UPDATE_MANAGER_VERSION = .*$", "UPDATE_MANAGER_VERSION = '"+version+"'", (ROOT / 'lib/safety.py').read_text(), flags=re.M)
-        self.assertEqual(count, 1, 'fixture must change exactly one helper declaration')
-        f.joinpath('helper').write_text(text+'\nopen('+repr(str(self.root / 'executed'))+', "w").write("executed")\n')
+    def write_json(self, name, data):
+        (self.fixtures / name).write_text(json.dumps(data))
+
+    def candidate(self, version, *, tag=None, legacy=False, annotated=False):
+        tag = tag or 'v' + version
+        marker = self.root / 'executed'
+        for name, src, field, value, action in (
+                ('telemt-web-manager.sh', 'telemt-web-manager.sh', 'readonly SCRIPT_VERSION', version,
+                 f'touch "{marker}"'),
+                ('safety.py', 'lib/safety.py', 'UPDATE_MANAGER_VERSION ', f" '{version}'",
+                 f'open({str(marker)!r}, "w").write("executed")')):
+            text, count = re.subn(rf'^{field}=.*$', f'{field}={value}', (ROOT / src).read_text(), flags=re.M)
+            self.assertEqual(count, 1)
+            (self.fixtures / name).write_text(text + '\n' + action + '\n')
+        self.write_checksums()
+        assets = []
+        if not legacy:
+            for index, name in enumerate(ASSETS, start=1):
+                data = (self.fixtures / name).read_bytes()
+                assets.append(dict(id=index, name=name, size=len(data),
+                    digest='sha256:' + hashlib.sha256(data).hexdigest(),
+                    browser_download_url=f'https://github.com/{REPO}/releases/download/{tag}/{name}'))
+        self.release = dict(id=1, url=f'https://api.github.com/repos/{REPO}/releases/1', tag_name=tag,
+                            draft=False, prerelease='-' in tag, published_at='2026-10-01T00:00:00Z',
+                            html_url=f'https://github.com/{REPO}/releases/tag/{tag}', assets=assets)
+        self.write_json('release', self.release)
+        self.write_json('tag', dict(ref='refs/tags/' + tag,
+            object=dict(type='tag' if annotated else 'commit', sha='b' * 40 if annotated else SHA)))
+        self.write_json('annotated', dict(sha='b' * 40, object=dict(type='commit', sha=SHA)))
+
+    def write_checksums(self):
+        (self.fixtures / 'SHA256SUMS').write_text(''.join(
+            f'{hashlib.sha256((self.fixtures / name).read_bytes()).hexdigest()}  {name}\n'
+            for name in ASSETS[1:]))
 
     def run_install(self, success=True, *args):
+        (self.root / 'requests').write_text('')
         script = r'''source "$1"
 INSTALL_DIR=$2/opt/manager; LAUNCHER=$2/bin/telemt-web-manager
 BOOTSTRAP_LOCK=$2/lock/manager; MANAGER_STATE=$2/state; MANAGER_SYSTEMD_ROOT=$2/systemd
 FIXTURE=$2/fixtures; REQUESTS=$2/requests
 bootstrap_repository_metadata() { cp "$FIXTURE/repository" "$2"; printf 200; }
-bootstrap_download() {
-    printf '%s\n' "$1" >>"$REQUESTS"
-    case $1 in
-        */git/ref/heads/main)
-            cp "$FIXTURE/ref" "$2" || return 1
-            if [[ -e $FIXTURE/../advance ]]; then
-                sed -i 's/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/' "$FIXTURE/ref"
-            fi;;
-        */releases\?*) cp "$FIXTURE/releases" "$2";;
-        */releases/tags/v1.1.1) cp "$FIXTURE/release" "$2";;
-        */git/ref/tags/v1.1.1) cp "$FIXTURE/tag" "$2";;
-        https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/telemt-web-manager.sh) cp "$FIXTURE/shell" "$2";;
-        https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/lib/safety.py) cp "$FIXTURE/helper" "$2";;
+curl() {
+    local url=${@: -3:1} target=${@: -1} name
+    [[ $* == *"--proto =https --proto-redir =https --tlsv1.2"* ]] || exit 88
+    printf '%s\n' "$url" >>"$REQUESTS"
+    case $url in
+        https://api.github.com/repos/"$MANAGER_REPO"/releases/latest|https://api.github.com/repos/"$MANAGER_REPO"/releases/tags/*)
+            if [[ -f $FIXTURE/api-failure ]]; then return "$(cat "$FIXTURE/api-failure")"; fi
+            name=release;;
+        https://api.github.com/repos/"$MANAGER_REPO"/git/ref/tags/*) name=tag;;
+        https://api.github.com/repos/"$MANAGER_REPO"/git/tags/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) name=annotated;;
+        https://github.com/"$MANAGER_REPO"/releases/download/*) name=${url##*/};;
+        https://raw.githubusercontent.com/"$MANAGER_REPO"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/telemt-web-manager.sh) name=telemt-web-manager.sh;;
+        https://raw.githubusercontent.com/"$MANAGER_REPO"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/lib/safety.py) name=safety.py;;
         *) return 1;;
     esac
+    cp "$FIXTURE/$name" "$target"
 }
 shift 2; bootstrap_main --no-start "$@"
 '''
-        result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'install.sh'), str(self.root), *args], capture_output=True, timeout=20)
+        result = subprocess.run(['bash', '-c', script, 'fixture', str(ROOT / 'install.sh'), str(self.root), *args],
+                                capture_output=True, timeout=20)
         self.assertEqual(result.returncode == 0, success, result.stderr.decode())
         self.assertFalse((self.root / 'executed').exists(), 'candidate executed')
         if success:
-            self.assertEqual((self.root / 'opt/manager/telemt-web-manager.sh').read_bytes(), (self.root / 'fixtures/shell').read_bytes())
-            self.assertEqual((self.root / 'opt/manager/lib/safety.py').read_bytes(), (self.root / 'fixtures/helper').read_bytes())
+            self.assertEqual((self.root / 'opt/manager/telemt-web-manager.sh').read_bytes(),
+                             (self.fixtures / 'telemt-web-manager.sh').read_bytes())
+            self.assertEqual((self.root / 'opt/manager/lib/safety.py').read_bytes(),
+                             (self.fixtures / 'safety.py').read_bytes())
         return result
 
-    def test_release_111_content_110_does_not_block_main_install(self):
-        result = self.run_install()
-        self.assertIn(b'Installed manager 1.1.0', result.stdout)
-        self.assertIn(SHA.encode(), result.stdout)
-        calls = (self.root / 'requests').read_text()
-        self.assertNotIn('/releases', calls)
-        self.assertNotIn('/git/ref/tags/', calls)
-
     def snapshot(self):
-        return {str(p.relative_to(self.root)): (p.read_bytes(), p.stat().st_mode,
-                    p.stat().st_uid, p.stat().st_gid)
-                for name in ('opt', 'bin') for p in (self.root / name).rglob('*') if p.is_file()}
+        return {str(p.relative_to(self.root)): (p.read_bytes() if p.is_file() else None,
+                    p.stat().st_mode, p.stat().st_uid, p.stat().st_gid, p.stat().st_ino)
+                for name in ('opt', 'bin') for p in (self.root / name).rglob('*')}
 
-    def assert_main_only(self):
-        calls = (self.root / 'requests').read_text().splitlines()
-        self.assertFalse(any('/releases' in p or '/git/ref/tags/' in p for p in calls))
-        self.assertEqual(sum('/git/ref/heads/main' in p for p in calls), 1)
-        self.assertEqual([p for p in calls if 'raw.githubusercontent' in p], [
-            'https://raw.githubusercontent.com/'+REPO+'/'+SHA+'/telemt-web-manager.sh',
-            'https://raw.githubusercontent.com/'+REPO+'/'+SHA+'/lib/safety.py'])
+    def requests(self):
+        return (self.root / 'requests').read_text().splitlines()
 
-    def test_no_releases_high_release_and_unavailable_release_api_are_irrelevant(self):
-        f = self.root / 'fixtures'
-        for content in ('[]', '[{"tag_name":"v999.0.0"}]', 'unavailable'):
-            with self.subTest(content=content):
-                (self.root / 'requests').unlink(missing_ok=True)
-                f.joinpath('releases').write_text(content)
-                f.joinpath('release').unlink(missing_ok=True)
-                f.joinpath('tag').unlink(missing_ok=True)
-                self.run_install(); self.assert_main_only()
+    def assert_unchanged(self, before, *args):
+        result = self.run_install(False, *args)
+        self.assertEqual(before, self.snapshot())
+        self.assertFalse(any('raw.githubusercontent.com' in url or '/heads/' in url for url in self.requests()))
+        return result
 
-    def test_main_advance_does_not_mix_pair(self):
-        # Transport updates the branch metadata immediately after returning its
-        # original SHA. The second download still has to use the frozen SHA.
-        self.root.joinpath('advance').touch()
-        self.run_install(); self.assert_main_only()
-        self.assertEqual(json.loads(self.root.joinpath('fixtures/ref').read_text())['object']['sha'], 'b'*40)
+    def test_latest_and_exact_assets_succeed(self):
+        for endpoint, args in (('latest', ()), ('tags/v1.3.6', ('--version', 'v1.3.6'))):
+            result = self.run_install(True, *args)
+            self.assertIn(b'Installed manager 1.3.6', result.stdout)
+            self.assertIn(SHA.encode(), result.stdout)
+            self.assertEqual(self.requests(), [
+                f'https://api.github.com/repos/{REPO}/releases/{endpoint}',
+                f'https://api.github.com/repos/{REPO}/git/ref/tags/v1.3.6',
+                *(f'https://github.com/{REPO}/releases/download/v1.3.6/{name}' for name in ASSETS)])
 
-    def test_bad_main_metadata_preserves_installation(self):
-        self.run_install(); before = self.snapshot()
-        ref = self.root / 'fixtures/ref'
-        good = dict(ref='refs/heads/main', object=dict(type='commit', sha=SHA))
-        cases = [dict(good, ref='refs/heads/foreign'), dict(good, object=dict(type='tag', sha=SHA)),
-                 dict(good, object=dict(type='commit', sha='oops')), dict(good, object=None),
-                 dict(good, object=dict(type='commit', sha=1)), [], {}, '{',
-                 '{"ref":"refs/heads/main","ref":"refs/heads/main"}']
-        for value in cases:
-            with self.subTest(value=value):
-                ref.write_text(value if isinstance(value, str) else json.dumps(value))
-                self.run_install(False); self.assertEqual(before, self.snapshot())
+    def test_latest_api_failures_and_bad_metadata_never_fall_back(self):
+        self.run_install()
+        before = self.snapshot()
+        latest = [f'https://api.github.com/repos/{REPO}/releases/latest']
+        for failure in ('404', '403', '429', '28'):
+            with self.subTest(failure=failure):
+                (self.fixtures / 'api-failure').write_text(failure)
+                self.assert_unchanged(before)
+                self.assertEqual(self.requests(), latest)
+        (self.fixtures / 'api-failure').unlink()
+        (self.fixtures / 'release').write_text('{bad json')
+        self.assert_unchanged(before)
+        self.assertEqual(self.requests(), latest)
+        for field, value in (('id', 0), ('id', True), ('url', 'https://example.invalid'),
+                             ('html_url', 'https://example.invalid'), ('tag_name', 'v01.3.6'),
+                             ('draft', True), ('prerelease', True), ('prerelease', 0),
+                             ('published_at', None), ('published_at', 'bad-date')):
+            with self.subTest(field=field, value=value):
+                self.write_json('release', self.release | {field: value})
+                self.assert_unchanged(before)
+                self.assertEqual(self.requests(), latest)
+        for tag in ('v1.3.5-rc.1', 'v1.3.5+build'):
+            self.candidate(tag[1:])
+            self.assert_unchanged(before)
+            self.assertEqual(self.requests(), latest)
+
+    def test_historical_assetless_only_with_exact_tag(self):
+        self.candidate('1.3.5', legacy=True)
+        self.assert_unchanged({})
+        self.run_install(True, '--version', 'v1.3.5')
+        self.assertEqual(self.requests()[-2:], [
+            f'https://raw.githubusercontent.com/{REPO}/{SHA}/telemt-web-manager.sh',
+            f'https://raw.githubusercontent.com/{REPO}/{SHA}/lib/safety.py'])
+        self.candidate('1.3.6')
+        self.run_install()
+        before = self.snapshot()
+        for tag in ('v1.3.6', 'v1.3.10', 'v2.0.0'):
+            with self.subTest(tag=tag):
+                self.candidate(tag[1:], legacy=True)
+                self.assert_unchanged(before, '--version', tag)
+        self.candidate('1.3.5', legacy=True)
+        self.assert_unchanged(before)
+        self.run_install(True, '--version', 'v1.3.5')
+
+    def test_historical_prerelease_annotated_tag_and_pair_version(self):
+        tag = 'v1.2.3-alpha.10'
+        self.candidate(tag[1:], legacy=True, annotated=True)
+        self.run_install(True, '--version', tag)
+        self.assertIn(f'https://api.github.com/repos/{REPO}/git/tags/' + 'b' * 40, self.requests())
+        before = self.snapshot()
+        self.candidate('1.1.0', tag='v1.1.1', legacy=True)
+        result = self.run_install(False, '--version', 'v1.1.1')
+        self.assertIn(b'Manager pair version 1.1.0 does not match release tag v1.1.1', result.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.candidate('1.3.7', tag='v1.3.6')
+        result = self.assert_unchanged(before, '--version', 'v1.3.6')
+        self.assertIn(b'Manager pair version 1.3.7 does not match release tag v1.3.6', result.stderr)
+
+    def test_invalid_assets_never_fall_back(self):
+        self.run_install()
+        before = self.snapshot()
+        for version in ('1.3.5', '1.3.6'):
+            self.candidate(version)
+            assets = self.release['assets']
+            for invalid in (assets[:-1], assets + [assets[0]], [assets[0], assets[0], assets[2]],
+                            [assets[0] | {'name': 'unexpected'}, *assets[1:]]):
+                with self.subTest(version=version, invalid=invalid):
+                    self.write_json('release', self.release | {'assets': invalid})
+                    self.assert_unchanged(before, '--version', 'v' + version)
+        self.candidate('1.3.6')
+        assets = self.release['assets']
+        for field, value in (('id', assets[1]['id']), ('id', -1), ('id', True), ('size', 0),
+                             ('size', 8388609), ('size', '100'), ('size', assets[0]['size'] + 1),
+                             ('digest', 'sha512:' + 'a'*64), ('digest', 'sha256:' + 'a'*64),
+                             ('browser_download_url', 'http://github.com/' + REPO),
+                             ('browser_download_url', 'https://example.invalid/foreign')):
+            with self.subTest(field=field, value=value):
+                self.write_json('release', self.release | {'assets': [assets[0] | {field: value}, *assets[1:]]})
+                self.assert_unchanged(before)
+        self.write_json('release', self.release | {'assets': [{**a, 'digest': None} for a in assets]})
+        self.run_install()
+
+    def test_invalid_checksums_pair_and_downloads_preserve_installation(self):
+        self.run_install()
+        before = self.snapshot()
+        for name, content in (('SHA256SUMS', None), ('telemt-web-manager.sh', None), ('safety.py', None),
+                              ('telemt-web-manager.sh', b''), ('safety.py', b'')):
+            with self.subTest(name=name, content=content):
+                self.candidate('1.3.6')
+                if content is None: (self.fixtures / name).unlink()
+                else: (self.fixtures / name).write_bytes(content)
+                self.assert_unchanged(before)
+        for mode in ('wrong-hash', 'duplicate', 'path', 'third-record', 'only-one', 'bad-digest'):
+            with self.subTest(mode=mode):
+                self.candidate('1.3.6')
+                sums = self.fixtures / 'SHA256SUMS'
+                first, second = sums.read_text().splitlines(keepends=True)
+                sums.write_text({
+                    'wrong-hash': '0' * 64 + first[64:] + second,
+                    'duplicate': first + first,
+                    'path': first + second.replace('safety.py', '../safety.py'),
+                    'third-record': first + second + first,
+                    'only-one': first,
+                    'bad-digest': 'g' + first[1:] + second,
+                }[mode])
+                assets = self.release['assets']
+                self.write_json('release', self.release | {'assets': [
+                    assets[0] | {'size': sums.stat().st_size, 'digest': None}, *assets[1:]]})
+                self.assert_unchanged(before)
+        for name, suffix in (('telemt-web-manager.sh', '\nif then\n'), ('safety.py', '\nif :\n'),
+                             ('safety.py', "\nUPDATE_MANAGER_VERSION = '99.0.0'\n"),
+                             ('safety.py', '\nUPDATE_MANAGER_VERSION = str(99)\n')):
+            with self.subTest(name=name, suffix=suffix):
+                self.candidate('1.3.6')
+                path = self.fixtures / name
+                path.write_text(path.read_text() + suffix)
+                self.write_checksums()
+                self.write_json('release', self.release | {'assets': [
+                    asset | {'size': (self.fixtures / asset['name']).stat().st_size, 'digest': None}
+                    for asset in self.release['assets']]})
+                self.assert_unchanged(before)
+
+    def test_bad_tag_object_never_downloads_pair(self):
+        self.run_install()
+        before = self.snapshot()
+        for obj in (None, {}, dict(type='commit', sha='oops'), dict(type='commit', sha=1)):
+            with self.subTest(obj=obj):
+                self.write_json('tag', dict(ref='refs/tags/v1.3.6', object=obj))
+                self.assert_unchanged(before)
+                self.assertEqual(len(self.requests()), 2)
 
     def test_wrong_repository_or_owner_refuses_without_mutation(self):
-        self.run_install(); before = self.snapshot()
-        p = self.root / 'fixtures/repository'; good = json.loads(p.read_text())
-        for changes in (dict(id=1), dict(full_name='attacker/foreign'), dict(owner=dict(login='attacker', id=102687702)), dict(owner=dict(login='xPROMSx', id=1))):
+        self.run_install()
+        before = self.snapshot()
+        good = json.loads((self.fixtures / 'repository').read_text())
+        for changes in (dict(id=1), dict(full_name='attacker/foreign'),
+                        dict(owner=dict(login='attacker', id=102687702)),
+                        dict(owner=dict(login='xPROMSx', id=1))):
             with self.subTest(changes=changes):
-                p.write_text(json.dumps(good | changes))
-                self.run_install(False); self.assertEqual(before, self.snapshot())
+                self.write_json('repository', good | changes)
+                self.assert_unchanged(before)
+                self.assertEqual(self.requests(), [])
 
-    def test_network_and_invalid_pair_preserve_installed_manager(self):
-        self.run_install(); before = self.snapshot(); f = self.root / 'fixtures'
-        for file, content in (('ref', None), ('shell', None), ('helper', None),
-                              ('shell', ''), ('helper', ''), ('shell', 'if then'),
-                              ('helper', 'if :'), ('shell', '#!/bin/bash\ntouch ignored'),
-                              ('helper', 'print("foreign")')):
-            with self.subTest(file=file, content=content):
-                saved = f.joinpath(file).read_bytes()
-                if content is None: f.joinpath(file).unlink()
-                else: f.joinpath(file).write_text(content)
-                self.run_install(False); self.assertEqual(before, self.snapshot())
-                f.joinpath(file).write_bytes(saved)
-        for suffix in ("\nUPDATE_MANAGER_VERSION = '99.0.0'\n", "\nUPDATE_MANAGER_VERSION = str(99)\n"):
-            saved = f.joinpath('helper').read_bytes()
-            f.joinpath('helper').write_bytes(saved + suffix.encode())
-            self.run_install(False); self.assertEqual(before, self.snapshot())
-            f.joinpath('helper').write_bytes(saved)
-
-    def test_reinstall_upgrade_and_actual_version_downgrade_guard(self):
-        self.run_install(); before = self.snapshot()
-        self.run_install(); self.assertEqual(before, self.snapshot())
-        self.candidate('1.1.2'); self.run_install()
-        before = self.snapshot()
-        self.candidate('1.1.0'); result = self.run_install(False)
-        self.assertIn(b'automatic downgrade refused', result.stderr)
-        self.assertEqual(before, self.snapshot())
-        # An explicit tag identifies the source, not the installed version. This
-        # historical tag has mismatched contents; report the actual version.
-        result = self.run_install(True, '--version', 'v1.1.1')
-        self.assertIn(b'Installed manager 1.1.0', result.stdout)
-        self.assertNotIn(b'Installed manager v1.1.1', result.stdout)
-
-    def test_112_upgrade_to_current_and_equal_reinstall(self):
-        self.candidate('1.1.2'); self.run_install()
-        self.candidate('1.3.5')
-        for _ in range(2):
-            result = self.run_install()
-            self.assertIn(b'Installed manager 1.3.5', result.stdout)
-        before = self.snapshot()
-        # A valid shell paired with an older helper must refuse before commit.
-        helper = self.root / 'fixtures/helper'
-        text = helper.read_text()
-        self.assertEqual(text.count("UPDATE_MANAGER_VERSION = '1.3.5'"), 1)
-        helper.write_text(text.replace("UPDATE_MANAGER_VERSION = '1.3.5'", "UPDATE_MANAGER_VERSION = '1.1.2'"))
-        self.run_install(False); self.assertEqual(before, self.snapshot())
-        self.candidate('1.1.2')
-        self.run_install(False); self.assertEqual(before, self.snapshot())
-
-    def test_120_upgrade_and_equal_reinstall_with_python_cache(self):
-        self.candidate('1.2.0'); self.run_install()
+    def test_same_major_112_upgrade_equal_reinstall_with_cache_and_downgrades(self):
+        self.candidate('1.1.2', legacy=True)
+        self.run_install(True, '--version', 'v1.1.2')
         helper = self.root / 'opt/manager/lib/safety.py'
-        for version in ('1.3.5', '1.3.5'):
+        self.candidate('1.3.6')
+        for _ in range(2):
             py_compile.compile(str(helper), doraise=True)
             before = self.snapshot()
-            source = self.root / 'fixtures/helper'
-            saved = source.read_bytes(); source.unlink()
-            self.run_install(False); self.assertEqual(before, self.snapshot())
+            source = self.fixtures / 'safety.py'
+            saved = source.read_bytes()
+            source.unlink()
+            self.assert_unchanged(before)
             source.write_bytes(saved)
-            self.candidate(version); result = self.run_install()
-            self.assertIn(b'Installed manager 1.3.5', result.stdout)
-        py_compile.compile(str(helper), doraise=True)
-        before = self.snapshot(); self.candidate('1.2.0')
-        self.run_install(False); self.assertEqual(before, self.snapshot())
-
-    def test_release_preparation_rejects_original_111_vs_110_mismatch(self):
-        repo = self.root / 'release-prep'; repo.mkdir()
-        repo.joinpath('tests').mkdir(); repo.joinpath('lib').mkdir()
-        repo.joinpath('install.sh').write_bytes((ROOT / 'install.sh').read_bytes())
-        repo.joinpath('tests/bootstrap_versions.sh').write_bytes((ROOT / 'tests/bootstrap_versions.sh').read_bytes())
-        repo.joinpath('telemt-web-manager.sh').write_bytes(self.root.joinpath('fixtures/shell').read_bytes())
-        repo.joinpath('lib/safety.py').write_bytes(self.root.joinpath('fixtures/helper').read_bytes())
-        result = subprocess.run(['bash', str(repo / 'tests/bootstrap_versions.sh'), '--release-tag', 'v1.1.1'], capture_output=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b'Release target does not match', result.stderr)
-        self.assertFalse(self.root.joinpath('executed').exists())
+            self.run_install()
+            self.assertFalse((helper.parent / '__pycache__').exists())
+        self.candidate('1.3.5')
+        result = self.assert_unchanged(self.snapshot())
+        self.assertIn(b'automatic downgrade refused', result.stderr)
+        self.run_install(True, '--version', 'v1.3.5')

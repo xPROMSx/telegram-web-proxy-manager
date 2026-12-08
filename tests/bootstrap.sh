@@ -10,6 +10,7 @@ SANDBOX=$(mktemp -d)
 trap 'rm -rf -- "$SANDBOX"' EXIT
 INSTALL_DIR="$SANDBOX/opt/telemt-web-manager" LAUNCHER="$SANDBOX/bin/telemt-web-manager"
 BOOTSTRAP_LOCK="$SANDBOX/lock/telemt-web-manager.lock"
+MANAGER_STATE="$SANDBOX/state" MANAGER_SYSTEMD_ROOT="$SANDBOX/systemd"
 mkdir -p "$SANDBOX/opt" "$SANDBOX/bin" "$SANDBOX/lock" "$SANDBOX/untouched"
 for path in telemt.toml nginx.conf certbot.conf xray.json; do printf 'untouched\n' >"$SANDBOX/untouched/$path"; done
 untouched=$(sha256sum "$SANDBOX"/untouched/*)
@@ -35,22 +36,29 @@ bootstrap_download() {
     [[ $fixture_mode != stable || -n $VERSION ]] || downloaded_version=v0.0.9
     printf '%s\n' "$url" >>"$SANDBOX/requests"
     case $url in
-        "https://api.github.com/repos/$MANAGER_REPO/git/ref/heads/main")
-            if [[ $fixture_mode == foreign ]]; then printf '{"ref":"refs/heads/foreign"}' >"$target"
-            else printf '{"ref":"refs/heads/main","object":{"type":"commit","sha":"%040d"}}' 1 >"$target"; fi;;
-        "https://api.github.com/repos/$MANAGER_REPO/releases"*|"https://api.github.com/repos/$MANAGER_REPO/releases/tags/"*)
-            python3 - "$target" "$fixture_version" "$fixture_mode" "$url" <<'PY'
+        "https://api.github.com/repos/$MANAGER_REPO/releases/latest"|"https://api.github.com/repos/$MANAGER_REPO/releases/tags/"*)
+            local files=$SANDBOX/release-files
+            mkdir -p "$files"
+            fixture_program telemt-web-manager.sh "$downloaded_version" "$files/telemt-web-manager.sh"
+            fixture_program safety.py "$downloaded_version" "$files/safety.py"
+            (cd "$files" && sha256sum telemt-web-manager.sh safety.py >SHA256SUMS)
+            python3 - "$target" "$downloaded_version" "$fixture_mode" "$MANAGER_REPO" "$files" "${VERSION:-}" <<'PY'
 import json, sys
-path, tag, mode, url = sys.argv[1:]
-def release(t, pre=True, draft=False, date='2026-01-01T00:00:00Z'):
- return dict(tag_name=t, draft=draft, prerelease=pre, published_at=date,
-             html_url='https://github.com/xPROMSx/telemt-web-manager/releases/tag/'+t)
-value = [release(tag), release('v9.9.9',draft=True,date='2026-12-01T00:00:00Z')]
-if mode == 'stable': value += [release('v0.0.9',pre=False)]
-if mode == 'foreign': value[0]['html_url'] = 'https://github.com/example/foreign/releases/tag/'+tag
-if '/tags/' in url: value = release(url.rsplit('/',1)[1])
-if 'page=2' in url: value = []
-with open(path,'w') as f: json.dump(value,f)
+from pathlib import Path
+
+target, tag, mode, repo, directory, explicit = sys.argv[1:]
+assets = []
+if not explicit:
+    for index, name in enumerate(('telemt-web-manager.sh', 'safety.py', 'SHA256SUMS'), start=1):
+        size = max(1, (Path(directory) / name).stat().st_size)
+        assets.append(dict(id=index, name=name, size=size,
+                           browser_download_url=f'https://github.com/{repo}/releases/download/{tag}/{name}'))
+value = dict(id=1, url=f'https://api.github.com/repos/{repo}/releases/1',
+             tag_name=tag, draft=False, prerelease='-' in tag,
+             published_at='2026-01-01T00:00:00Z', assets=assets,
+             html_url=f'https://github.com/{repo}/releases/tag/{tag}')
+if mode == 'foreign': value['html_url'] = 'https://github.com/example/foreign/releases/tag/' + tag
+Path(target).write_text(json.dumps(value))
 PY
             ;;
         "https://api.github.com/repos/$MANAGER_REPO/git/ref/tags/"*)
@@ -60,27 +68,32 @@ PY
             ;;
         "https://api.github.com/repos/$MANAGER_REPO/git/tags/"*)
             printf '{"sha":"%040d","object":{"type":"commit","sha":"%040d"}}' 2 1 >"$target";;
-        "https://raw.githubusercontent.com/$MANAGER_REPO/0000000000000000000000000000000000000001/telemt-web-manager.sh")
+        "https://raw.githubusercontent.com/$MANAGER_REPO/0000000000000000000000000000000000000001/telemt-web-manager.sh"|"https://github.com/$MANAGER_REPO/releases/download/$downloaded_version/telemt-web-manager.sh")
             [[ $fixture_mode != shell-failure ]] || return 1
-            if [[ $fixture_mode == shell-empty ]]; then : >"$target";
-            elif [[ $fixture_mode == bash-invalid ]]; then printf 'if then\n' >"$target";
-            else
-                printf '#!/usr/bin/env bash\n# Telemt WEB Manager. fixture\nset +x\nset -Eeuo pipefail\numask 077\nexport LC_ALL=C\nreadonly SCRIPT_VERSION=%s\nprintf "fixture-%s\\n"\n' "${downloaded_version#v}" "$downloaded_version" >"$target"
-                if [[ $fixture_mode == version-mismatch ]]; then sed -i 's/^readonly SCRIPT_VERSION=.*/readonly SCRIPT_VERSION=99.0.0/' "$target"; fi
-                if [[ $fixture_mode == unrecognized ]]; then sed -i '2c# unrelated program' "$target"; fi
-            fi
-            ;;
-        "https://raw.githubusercontent.com/$MANAGER_REPO/0000000000000000000000000000000000000001/lib/safety.py")
+            cp "$SANDBOX/release-files/telemt-web-manager.sh" "$target";;
+        "https://raw.githubusercontent.com/$MANAGER_REPO/0000000000000000000000000000000000000001/lib/safety.py"|"https://github.com/$MANAGER_REPO/releases/download/$downloaded_version/safety.py")
             [[ $fixture_mode != helper-failure ]] || return 1
-            if [[ $fixture_mode == helper-empty ]]; then : >"$target";
-            elif [[ $fixture_mode == python-invalid ]]; then printf 'if :\n' >"$target";
-            else
-                sed "s/^UPDATE_MANAGER_VERSION = .*/UPDATE_MANAGER_VERSION = '${downloaded_version#v}'/" "$ROOT/lib/safety.py" >"$target"
-            fi
-            ;;
+            cp "$SANDBOX/release-files/safety.py" "$target";;
+        "https://github.com/$MANAGER_REPO/releases/download/$downloaded_version/SHA256SUMS")
+            cp "$SANDBOX/release-files/SHA256SUMS" "$target";;
         *) return 1;;
     esac
 }
+fixture_program() {
+    local name=$1 tag=$2 target=$3
+    case $name:$fixture_mode in
+        telemt-web-manager.sh:shell-empty|safety.py:helper-empty) : >"$target";;
+        telemt-web-manager.sh:bash-invalid) printf 'if then\n' >"$target";;
+        safety.py:python-invalid) printf 'if :\n' >"$target";;
+        telemt-web-manager.sh:*)
+            printf '#!/usr/bin/env bash\n# Telemt WEB Manager. fixture\nset +x\nset -Eeuo pipefail\numask 077\nexport LC_ALL=C\nreadonly SCRIPT_VERSION=%s\nprintf "fixture-%s\\n"\n' "${tag#v}" "$tag" >"$target"
+            if [[ $fixture_mode == version-mismatch ]]; then sed -i 's/^readonly SCRIPT_VERSION=.*/readonly SCRIPT_VERSION=99.0.0/' "$target"; fi
+            if [[ $fixture_mode == unrecognized ]]; then sed -i '2c# unrelated program' "$target"; fi;;
+        safety.py:*)
+            sed "s/^UPDATE_MANAGER_VERSION = .*/UPDATE_MANAGER_VERSION = '${tag#v}'/" "$ROOT/lib/safety.py" >"$target";;
+    esac
+}
+
 run_bootstrap() {
     # shellcheck disable=SC2030,SC2031
     (VERSION='' NO_START=0 BOOTSTRAP_TMP=''; bootstrap_main --no-start "$@") >"$SANDBOX/bootstrap.log" 2>&1
@@ -204,7 +217,7 @@ root, launcher = map(Path,sys.argv[1:])
 for p, mode in ((root,0o755),(root/'lib',0o755),(root/'telemt-web-manager.sh',0o755),(root/'lib/safety.py',0o644),(launcher,0o755)):
  s=p.lstat(); assert s.st_uid==s.st_gid==0 and s.st_mode & 0o7777==mode and not p.is_symlink()
 PY
-printf 'ok - main manager selected without release enumeration; immutable same-commit pair; root ownership/modes and launcher\n'
+printf 'ok - latest manager asset pair verified; root ownership/modes and launcher\n'
 old=$(pair_hash)
 run_bootstrap
 [[ $(pair_hash) == "$old" ]]
@@ -276,10 +289,8 @@ printf 'ok - malicious installed script content is never executed during version
 sed -i 's/^readonly SCRIPT_VERSION=.*/readonly SCRIPT_VERSION=0.2.0-alpha.10/' "$INSTALL_DIR/telemt-web-manager.sh"
 rejected
 [[ ! -e $SANDBOX/executed ]]
-fixture_version=v0.2.0-alpha.2
-rejected
 grep -q 'automatic downgrade refused' "$SANDBOX/bootstrap.log"
-printf 'ok - installed prerelease alpha.10 vs lower alpha.2 automatic candidate refused by SemVer\n'
+printf 'ok - installed higher-core prerelease vs lower stable candidate refused by SemVer\n'
 fixture_version=v0.1.1
 cp "$SANDBOX/saved-script" "$INSTALL_DIR/telemt-web-manager.sh"
 old=$(pair_hash)
