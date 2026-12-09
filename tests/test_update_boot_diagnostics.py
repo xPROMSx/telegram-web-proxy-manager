@@ -1,0 +1,157 @@
+"""MOCK commands only: pin the observable pre-boot failure contract."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+TESTS = Path(__file__).resolve().parent
+SECRET = "tg://webproxy?secret=fixture-secret-not-for-ci"
+
+
+class BootDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.work = self.root / "evidence"
+        scripts = self.root / "tests"
+        scripts.mkdir()
+        for path in TESTS.glob("update_boot*.sh"):
+            shutil.copy2(path, scripts)
+        (scripts / "update_boot_host.py").write_text(
+            "from pathlib import Path\nimport sys\n"
+            "print('fixture host reached')\n"
+            "(Path(sys.argv[2]) / 'boot-26.04' / 'disk.img').touch()\n"
+        )
+        docker = self.root / "docker"
+        docker.write_text(r"""#!/usr/bin/env bash
+set -Eeuo pipefail
+case $1 in
+    build|export)
+        if [[ $1 == "$FAIL_STAGE" ]]; then
+            printf '::warning::%s No space left on device\n' "$FIXTURE_SECRET" >&2
+            exit 42
+        fi
+        if [[ $1 == export ]]; then printf 'fixture tar'; fi ;;
+    create) printf 'fixture-id\n' ;;
+    rm) printf 'fixture-id\n' ;;
+    run)
+        mkdir -p "$TELEMT_UPDATE_BOOT_DIR/boot-26.04"
+        printf '%s\n' "$FIXTURE_SECRET" >&2
+        if [[ $FAIL_STAGE == docker-prepare ]]; then
+            printf 'Cannot connect to the Docker daemon: %s\n' "$FIXTURE_SECRET" >&2
+            exit 125
+        fi
+        if [[ -n $FAIL_STAGE ]]; then
+            source tests/update_boot_diagnostics.sh
+            boot_logs="$TELEMT_UPDATE_BOOT_DIR/${!#}"
+            exec 3>>"$boot_logs/guest-status"
+            boot_stage "$FAIL_STAGE" "fixture $FAIL_STAGE" bash -c '
+                printf "fixture error: Permission denied %s\n" "$FIXTURE_SECRET" >&2
+                exit 43
+            '
+        fi ;;
+    *) exit 99 ;;
+esac
+""")
+        docker.chmod(0o700)
+        self.environment = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
+                                TELEMT_UPDATE_BOOT_DIR=str(self.work),
+                                TELEMT_UPDATE_ARTIFACTS=str(self.root / "artifacts"),
+                                FIXTURE_SECRET=SECRET)
+
+    def run_boot(self, fail=""):
+        result = subprocess.run(
+            ["bash", "tests/update_boot.sh", "26.04"], cwd=self.root,
+            env=dict(self.environment, FAIL_STAGE=fail), capture_output=True, text=True,
+        )
+        output = result.stdout + result.stderr
+        self.assertNotIn(SECRET, output)
+        self.assertNotIn("::warning::", output)
+        return result.returncode, output
+
+    def test_success_reaches_host_and_cleans_disk_and_tar(self):
+        code, output = self.run_boot()
+        self.assertEqual(code, 0, output)
+        self.assertIn("Boot prep start: docker-build (docker build)", output)
+        self.assertIn("Boot prep start: docker-export (docker export)", output)
+        self.assertIn("fixture host reached", output)
+        self.assertFalse((self.work / "ubuntu-26.04.tar").exists())
+        self.assertFalse((self.work / "boot-26.04" / "disk.img").exists())
+
+    def test_build_and_export_failures_keep_status_and_publish_only_safe_context(self):
+        for command in ("build", "export"):
+            with self.subTest(command=command):
+                code, output = self.run_boot(command)
+                self.assertEqual(code, 42, output)
+                self.assertIn(f"Boot prep failed: docker-{command} (exit 42)", output)
+                self.assertIn("No space left on device", output)
+                self.assertNotIn("fixture host reached", output)
+                logs = list(self.work.glob(f"*/docker-{command}.log"))
+                self.assertTrue(logs)
+                self.assertTrue(any(SECRET in log.read_text() for log in logs))
+                self.assertTrue(all(log.parent.stat().st_mode & 0o077 == 0 for log in logs))
+
+    def test_docker_run_forwards_safe_guest_status_and_keeps_exit_code(self):
+        for stage in ("initramfs", "disk-create"):
+            with self.subTest(stage=stage):
+                code, output = self.run_boot(stage)
+                self.assertEqual(code, 43, output)
+                self.assertIn(f"Boot prep start: {stage} (fixture {stage})", output)
+                self.assertIn(f"Boot prep failed: {stage} (exit 43)", output)
+                self.assertIn("Permission denied", output)
+                self.assertIn("Boot prep failed: docker-prepare (exit 43)", output)
+                self.assertNotIn("fixture host reached", output)
+
+    def test_docker_run_failure_before_guest_starts(self):
+        code, output = self.run_boot("docker-prepare")
+        self.assertEqual(code, 125, output)
+        self.assertIn("Boot prep failed: docker-prepare (exit 125)", output)
+        self.assertIn("Boot prep context: Docker daemon unavailable", output)
+        self.assertNotIn("fixture host reached", output)
+
+    def test_missing_empty_and_oversized_logs(self):
+        self.work.mkdir()
+        result = subprocess.run(
+            ["bash", "-Eeuo", "pipefail", "-c", r"""
+            source tests/update_boot_diagnostics.sh
+            boot_log_context "$TELEMT_UPDATE_BOOT_DIR/missing.log"
+            : >"$TELEMT_UPDATE_BOOT_DIR/empty.log"
+            boot_log_context "$TELEMT_UPDATE_BOOT_DIR/empty.log"
+            {
+                printf '%s\n' 'No space left on device'
+                printf '%20000s\n' 'padding'
+                for ((line=0;line<120;line++)); do printf '%s\n' "$FIXTURE_SECRET"; done
+                printf '%s\n' "Permission denied $FIXTURE_SECRET" "Permission denied $FIXTURE_SECRET"
+            } >"$TELEMT_UPDATE_BOOT_DIR/large.log"
+            boot_log_context "$TELEMT_UPDATE_BOOT_DIR/large.log"
+            """], cwd=self.root, env=self.environment, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("log unavailable", result.stdout)
+        self.assertIn("log empty", result.stdout)
+        self.assertNotIn("No space left on device", result.stdout)
+        self.assertNotIn(SECRET, result.stdout)
+        self.assertEqual(result.stdout.count("Permission denied"), 1)
+        self.assertLess(len(result.stdout), 400)
+
+    def test_group_stops_at_first_failure_under_errexit(self):
+        self.work.mkdir()
+        result = subprocess.run(
+            ["bash", "-Eeuo", "pipefail", "-c", r"""
+            source tests/update_boot_diagnostics.sh
+            boot_logs=$TELEMT_UPDATE_BOOT_DIR
+            exec 3>&2
+            group() {
+                bash -c 'exit 47'
+                touch "$boot_logs/should-not-exist"
+            }
+            boot_stage guest-files 'fixture commands' group
+            """], cwd=self.root, env=self.environment, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 47, result.stderr)
+        self.assertIn("Boot prep failed: guest-files (exit 47)", result.stderr)
+        self.assertFalse((self.work / "should-not-exist").exists())

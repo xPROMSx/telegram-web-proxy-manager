@@ -430,7 +430,14 @@ verifies the 3.5.12 baseline archive and embedded ELF identity. It executes no E
 
 `update_boot.sh` runs offline disposable QEMU guests with real Ubuntu 24.04 and
 26.04 PID 1 systemd. System jobs require KVM via only `/dev/kvm`; there is no
-automatic TCG fallback. The guest retains 2 vCPU, 1536 MiB RAM, the same CPU model,
+automatic TCG fallback. Preparation reports the Docker and guest image stages,
+the failing command description and its exit code. It scans at most the last
+16 KiB and 80 lines for fixed error messages. Complete preparation logs stay in
+the private runner directory. Guest stage messages are included when Docker
+returns. `test_update_boot_diagnostics.py` uses mock commands to verify status
+propagation, bounded output and secret suppression.
+
+The guest retains 2 vCPU, 1536 MiB RAM, the same CPU model,
 all deadlines and the networkless, capability-restricted container. Each family
 exercises the official 3.5.12 baseline and full
 3.5.13 Update: exact generated TOML/base unit, real Telemt UID/CAP_NET_ADMIN,

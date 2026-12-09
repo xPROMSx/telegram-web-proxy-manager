@@ -259,6 +259,11 @@
       "reference": "bash /src/tests/update_boot_prepare.sh"
     },
     {
+      "path": "tests/update_boot_diagnostics.sh",
+      "called_by": "tests/update_boot.sh",
+      "reference": "source tests/update_boot_diagnostics.sh"
+    },
+    {
       "path": "tests/update_boot_host.py",
       "called_by": "tests/update_boot.sh",
       "reference": "python3 tests/update_boot_host.py"
