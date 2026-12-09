@@ -138,6 +138,32 @@ esac
         self.assertEqual(result.stdout.count("Permission denied"), 1)
         self.assertLess(len(result.stdout), 400)
 
+    def test_apt_build_failure_shows_phase_status_without_raw_buildkit_output(self):
+        self.work.mkdir()
+        result = subprocess.run(
+            ["bash", "-Eeuo", "pipefail", "-c", r"""
+            source tests/update_boot_diagnostics.sh
+            printf '%s\n' \
+                '#7 300.1 APT package download (primary): 300.000 s' \
+                '#7 300.1 APT primary package download failed (exit 124)' \
+                '#7 300.1 Error: Failed to fetch https://private.invalid/pkg  503 Service Unavailable' \
+                '#7 300.1 APT found no mirrorlist host in the failed phase' \
+                '#7 300.1 APT has no confirmed distinct reserve for /private/ubuntu.sources' \
+                "ERROR: failed to solve: process $FIXTURE_SECRET did not complete successfully: exit code: 124" \
+                > "$TELEMT_UPDATE_BOOT_DIR/build.log"
+            boot_log_context "$TELEMT_UPDATE_BOOT_DIR/build.log"
+            """], cwd=self.root, env=self.environment, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("APT primary package download failed (exit 124)", result.stdout)
+        self.assertIn("APT mirror returned HTTP 503 Service Unavailable", result.stdout)
+        self.assertIn("APT found no mirrorlist host", result.stdout)
+        self.assertIn("APT has no confirmed distinct reserve", result.stdout)
+        self.assertIn("Docker build command exit 124", result.stdout)
+        self.assertNotIn(SECRET, result.stdout)
+        self.assertNotIn("/private/ubuntu.sources", result.stdout)
+        self.assertNotIn("private.invalid", result.stdout)
+
     def test_group_stops_at_first_failure_under_errexit(self):
         self.work.mkdir()
         result = subprocess.run(

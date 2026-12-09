@@ -8,12 +8,29 @@ boot_log_context() {
         printf 'Boot prep context: log empty\n'
     elif ! { tail -c 16384 -- "$log" | tail -n 80 | LC_ALL=C awk '
         function report(message) {
-            if (!seen[message]++) print "Boot prep context: " message
+            if (!seen[message]++ && count++ < 24) print "Boot prep context: " message
         }
-        /APT (primary|reserve) index update/ { report("APT index update") }
-        /APT (primary|reserve) package download/ { report("APT package download") }
-        /APT local install/ { report("APT local install") }
-        /failed to solve/ { report("Docker build failed to solve") }
+        match($0, /APT (index update|package download|local install) \((primary|reserve)\):/) {
+            report(substr($0, RSTART, RLENGTH - 1))
+        }
+        # Publish only the source-controlled phase names and bounded exit codes.
+        match($0, /APT (primary|reserve) (index update|package download|local install) failed \(exit [0-9][0-9]?[0-9]?\)/) {
+            report(substr($0, RSTART, RLENGTH))
+        }
+        /APT found no mirrorlist host/ { report("APT found no mirrorlist host") }
+        /APT ambiguous mirrorlist hosts/ { report("APT found multiple failing mirrorlist hosts") }
+        /APT has no confirmed distinct reserve/ { report("APT has no confirmed distinct reserve") }
+        /APT switching to reserve/ { report("APT switched to the reserve") }
+        /failed to solve/ {
+            report("Docker build failed to solve")
+            if ($0 ~ /did not complete successfully: exit code: [0-9][0-9]?[0-9]?$/ && match($0, /[0-9]+$/))
+                report("Docker build command exit " substr($0, RSTART))
+        }
+        /[EW]: Failed to fetch|Error: Failed to fetch|Warning: Failed to fetch/ {
+            report("APT failed to fetch")
+            if (match($0, /403 Forbidden|404 Not Found|429 Too Many Requests|50[024] (Bad Gateway|Gateway Timeout|Internal Server Error)|503 Service Unavailable/))
+                report("APT mirror returned HTTP " substr($0, RSTART, RLENGTH))
+        }
         /Cannot connect to the Docker daemon/ { report("Docker daemon unavailable") }
         /toomanyrequests|Too Many Requests/ { report("Registry rate limit") }
         /Could not resolve|[Tt]emporary failure resolving|no such host/ { report("DNS resolution failed") }
