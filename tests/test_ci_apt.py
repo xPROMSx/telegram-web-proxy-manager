@@ -60,7 +60,9 @@ copied_main=
 for arg do
     case "$arg" in
         Dir::Etc::sourceparts=*/image-sources)
-            if [ "$IMAGE_MIRRORS" = 1 ] && [ "$reserve" = no ]; then
+            if [ "$IMAGE_MIRRORS" = absent ]; then
+                grep '^URIs:' "${arg#*=}/ubuntu.sources" >> "$TRACE"
+            elif [ "$IMAGE_MIRRORS" = present ] && [ "$reserve" = no ]; then
                 sed -n 's/^URIs: mirror+file://p' "${arg#*=}/ubuntu.sources" | sort -u |
                     while IFS= read -r file; do cat "$file"; done >> "$TRACE"
             fi ;;
@@ -119,7 +121,8 @@ fi''',
                 ['bash', str(ROOT / 'tests/ci_apt.sh'), *args],
                 env={**os.environ, 'PATH': f'{path}:{os.environ["PATH"]}',
                      'TRACE': str(trace), 'FAILURE': failure, 'STATUS': str(status),
-                     'APT_CONFIG': str(config), 'IMAGE_MIRRORS': str(int(image_mirrors is not None)),
+                     'APT_CONFIG': str(config),
+                     'IMAGE_MIRRORS': 'absent' if image_mirrors == 'absent' else 'present',
                      'CI_APT_SOURCEPARTS': str(sources), 'MESSAGE': message,
                      'RESERVE_STATUS': str(reserve_status), 'TMPDIR': tmp,
                      'MIRRORS': str(mirrors), 'MIRRORLIST': str(int(mirrorlist)),
@@ -182,7 +185,7 @@ fi''',
                 self.assertNotIn('switching to reserve', result.stderr)
                 self.assertFalse(any('/reserve/' in line or '--no-download' in line for line in trace))
 
-    def test_image_mirrorlist_missing_or_invalid(self):
+    def test_image_rejects_invalid_mirrorlist(self):
         for mirrorlist in ('', 'http://mirror.example.invalid/ubuntu/\tpriority:1\n',
                            'http://azure.archive.ubuntu.com/ubuntu/\ttype:deb\n',
                            'https://archive.ubuntu.com/ubuntu/\tpriority:2\n',
@@ -193,10 +196,25 @@ fi''',
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn('APT image mirrorlist rejected', result.stderr)
                 self.assertEqual(trace, [])
+
+    def test_image_without_mirrorlist_preserves_https_sources_and_ca(self):
         result, trace = self.run_apt(image_mirrors='absent')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('APT image regional mirrorlist unavailable', result.stderr)
-        self.assertIn('--no-download install', trace[-1])
+        self.assertNotIn('switching to reserve', result.stderr)
+        expected_sources = {
+            'URIs: https://archive.ubuntu.com/ubuntu/',
+            'URIs: https://security.ubuntu.com/ubuntu/',
+            'URIs: https://packages.example.invalid/ubuntu',
+        }
+        self.assertEqual({line for line in trace if line.startswith('URIs:')}, expected_sources)
+        calls = [line for line in trace if line.startswith('-o ')]
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(all('Acquire::https::CaInfo=/run/secrets/system-ca.pem' in call
+                            and '/primary/' in call for call in calls))
+        self.assertIn(' update', calls[0])
+        self.assertIn('--download-only install', calls[1])
+        self.assertIn('--no-download install', calls[2])
 
     def test_image_deadline_without_distinct_confirmed_reserve(self):
         for mirrorlist in ('absent', 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'):

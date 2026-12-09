@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 ARG UBUNTU_VERSION=24.04
 FROM ubuntu:${UBUNTU_VERSION}
-RUN --mount=type=secret,id=system_ca,mode=0444,target=/run/secrets/system-ca.pem \
-    --mount=type=secret,id=ubuntu_mirrors,target=/run/secrets/ubuntu-mirrors \
+RUN --mount=type=secret,id=system_ca,required=true,mode=0444,target=/run/secrets/system-ca.pem \
+    --mount=type=secret,id=ubuntu_mirrors,required=false,target=/run/secrets/ubuntu-mirrors \
     --mount=type=bind,source=tests/ci_apt.sh,target=/tmp/ci_apt.sh \
     bash /tmp/ci_apt.sh --image --mirrorlist /run/secrets/ubuntu-mirrors \
     ca-certificates systemd systemd-sysv dbus linux-image-generic initramfs-tools \

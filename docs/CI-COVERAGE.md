@@ -62,13 +62,13 @@ Invalid signatures, expired indexes, hash mismatches and unclassified APT
 errors stop the job. System sources are never written.
 
 The QEMU image build reads the mirrorlist referenced by the runner APT
-configuration and mounts its validated snapshot as a BuildKit secret alongside
-the system CA. The temporary image sources offer only its single regional
-archive for the primary attempt. After a qualifying failure identifies that
-host, the helper fetches fresh indexes and packages from HTTPS Canonical
-Archive and Security. A missing runner mirrorlist leaves the regular image
-HTTPS sources in use without a regional reserve. The ARM image retains its
-existing HTTPS sources and CA mount.
+configuration and mounts its validated snapshot as an optional BuildKit secret
+alongside the required system CA secret. The temporary image sources offer
+only its single regional archive for the primary attempt. After a qualifying
+failure identifies that host, the helper fetches fresh indexes and packages
+from HTTPS Canonical Archive and Security. A missing runner mirrorlist leaves
+the regular image HTTPS sources in use without a regional reserve. The ARM
+image retains its existing HTTPS sources and CA mount.
 
 Static runs Bash syntax, ShellCheck, Python syntax, SHA256-pinned actionlint,
 offline documentation/pin consistency and CI meta-tests. `tests/suites.json` and
