@@ -42,6 +42,28 @@ ARM no longer depends on a completed QEMU job:
 its image keeps the same userspace/loader/qemu-user contract without a boot kernel.
 The GitHub runner remains Ubuntu 24.04; primary Ubuntu 26.04 is a real guest.
 
+Hosted dependency steps and system/ARM image builds use the same APT helper.
+It logs index refresh, package download and local install separately. Each
+network phase allows one native retry and 15-second HTTP/HTTPS I/O timeouts.
+Each attempt has a 3-minute wall deadline for index refresh and a separate
+5-minute deadline for package download. The single reserve attempt uses the
+same deadlines. The two attempts can use up to 16 minutes of network-phase
+budget in total, plus shutdown grace and local installation time.
+If the primary returns a recognized transport error or reaches a deadline
+without an APT error, one reserve can be tried. With a direct Ubuntu URI it
+uses the Canonical archive/security endpoints. With a runner mirrorlist it
+copies the list and excludes only one positively identified host. Each
+attempt uses its own temporary index and archive directories. The reserve also
+uses temporary copies of both source locations. It redirects recognized regional
+Ubuntu entries in the main sources.list and preserves unrelated entries.
+Local installation starts only after all packages are downloaded. The reserve preserves the Ubuntu archive keyring
+and caps signed Ubuntu security and updates index ages at 48 and 72 hours
+respectively in both source formats.
+Invalid signatures, expired indexes, hash mismatches and unclassified APT
+errors stop the job. System sources are never written. Image builds retain
+their temporary HTTPS source copy and CA mount; a Canonical primary is not
+retried as its own reserve.
+
 Static runs Bash syntax, ShellCheck, Python syntax, SHA256-pinned actionlint,
 offline documentation/pin consistency and CI meta-tests. `tests/suites.json` and
 `tests/ci_manifest.py` check complete inventory, unittest discovery, explicit
@@ -400,7 +422,10 @@ Install uses the actual verified baseline ELF with zero certificate issuance.
 
 `update_provenance.py` actually queries official GitHub metadata, verifies the
 signed 3.5.13 tag, downloads and hashes both GNU archives/sidecars, extracts each
-ELF safely and writes schema-1 receipts outside the checkout. It independently
+ELF safely and writes schema-1 receipts outside the checkout. The pinned metadata
+check shares its step-scoped Actions authentication; local HTTP regressions cover
+authorization, redirect isolation, refusals and invalid responses without live negative requests.
+It independently
 verifies the 3.5.12 baseline archive and embedded ELF identity. It executes no ELF.
 
 `update_boot.sh` runs offline disposable QEMU guests with real Ubuntu 24.04 and

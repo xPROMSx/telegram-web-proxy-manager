@@ -214,6 +214,16 @@
   ],
   "helpers": [
     {
+      "path": "tests/ci_apt.sh",
+      "called_by": "static",
+      "reference": "sudo bash tests/ci_apt.sh apt-get --"
+    },
+    {
+      "path": "tests/actions_http.py",
+      "called_by": "tests/pinned.sh",
+      "reference": "python3 tests/actions_http.py"
+    },
+    {
       "path": "tests/nginx_keepalive_fixture.py",
       "called_by": "tests/runtime.sh",
       "reference": "tests/nginx_keepalive_fixture.py"

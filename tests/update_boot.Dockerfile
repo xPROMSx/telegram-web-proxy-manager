@@ -2,9 +2,8 @@
 ARG UBUNTU_VERSION=24.04
 FROM ubuntu:${UBUNTU_VERSION}
 RUN --mount=type=secret,id=system_ca,mode=0444,target=/run/secrets/system-ca.pem \
-    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources && \
-    apt-get -o Acquire::https::CaInfo=/run/secrets/system-ca.pem -o APT::Update::Error-Mode=any update && \
-    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::https::CaInfo=/run/secrets/system-ca.pem install -y --no-install-recommends \
+    --mount=type=bind,source=tests/ci_apt.sh,target=/tmp/ci_apt.sh \
+    bash /tmp/ci_apt.sh --image \
     ca-certificates systemd systemd-sysv dbus linux-image-generic initramfs-tools \
     python3 bash util-linux iproute2 iptables nftables conntrack curl openssl jq dnsutils \
     nginx libnginx-mod-stream certbot passwd findutils kmod qemu-system-x86 qemu-user e2fsprogs shellcheck \
