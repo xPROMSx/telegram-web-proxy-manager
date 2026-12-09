@@ -18,6 +18,17 @@ else
     exit "$status"
 fi
 
+build_image() (
+    local ca=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}
+    local -a secrets=(--secret "id=system_ca,src=$ca")
+    trap 'rm -f -- "$boot_logs/apt-mirrors.txt"' EXIT
+    if [[ -f $boot_logs/apt-mirrors.txt ]]; then
+        secrets+=(--secret "id=ubuntu_mirrors,src=$boot_logs/apt-mirrors.txt")
+    fi
+    docker build "${secrets[@]}" --build-arg "UBUNTU_VERSION=$family" \
+        -f tests/update_boot.Dockerfile -t "twm-boot:$family" .
+)
+
 create_container() { docker create "twm-boot:$family" >"$boot_logs/container-id"; }
 export_container() { docker export "$container" >"$work/ubuntu-$family.tar"; }
 prepare_container() {
@@ -30,9 +41,9 @@ prepare_container() {
 }
 
 boot_stage docker-available 'command -v docker' command -v docker
-ca=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}
-boot_stage docker-build 'docker build' docker build --secret "id=system_ca,src=$ca" --build-arg "UBUNTU_VERSION=$family" \
-    -f tests/update_boot.Dockerfile -t "twm-boot:$family" .
+boot_stage apt-mirrorlist 'read configured runner APT mirrorlist' \
+    bash tests/ci_apt.sh --runner-mirrorlist "$boot_logs/apt-mirrors.txt"
+boot_stage docker-build 'docker build' build_image
 boot_stage docker-create 'docker create' create_container
 container=$(<"$boot_logs/container-id")
 trap 'docker rm -f "$container" >/dev/null 2>&1' EXIT

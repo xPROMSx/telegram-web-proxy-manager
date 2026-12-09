@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class AptTests(unittest.TestCase):
     def run_apt(self, failure='', status=100, message='', reserve_status=0, mirrorlist=False,
-                main=None, expected_main='', deb822_limit=None, expected_ages=('172800', '259200')):
+                main=None, expected_main='', deb822_limit=None, expected_ages=('172800', '259200'), image_mirrors=None):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             trace = path / 'trace'
@@ -34,9 +34,16 @@ class AptTests(unittest.TestCase):
             original = (f'Types: deb\nURIs: {uri}\n'
                         'Suites: noble noble-updates noble-security\nComponents: main\n'
                         'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
+            if image_mirrors is not None:
+                original = (original.replace(uri, 'http://archive.ubuntu.com/ubuntu/')
+                            .replace('noble noble-updates noble-security', 'noble noble-updates') +
+                            '\n' + original.replace(uri, 'http://security.ubuntu.com/ubuntu/')
+                            .replace('noble noble-updates noble-security', 'noble-security'))
             stanza = ('Types: deb\nURIs: https://packages.example.invalid/ubuntu\n'
                       'Suites: noble\nComponents: main\n')
-            (sources / 'ubuntu.sources').write_text(original + (f'Valid-Until-Max: {deb822_limit}\n' if deb822_limit is not None else '') + '\n' + stanza)
+            source_data = original + (f'Valid-Until-Max: {deb822_limit}\n'
+                                      if deb822_limit is not None else '') + '\n' + stanza
+            (sources / 'ubuntu.sources').write_text(source_data)
             for name, script in {
                 'timeout': '''printf "timeout %s %s %s\\n" "$1" "$2" "$3" >> "$TRACE"
 shift 3
@@ -52,6 +59,11 @@ esac
 copied_main=
 for arg do
     case "$arg" in
+        Dir::Etc::sourceparts=*/image-sources)
+            if [ "$IMAGE_MIRRORS" = 1 ] && [ "$reserve" = no ]; then
+                sed -n 's/^URIs: mirror+file://p' "${arg#*=}/ubuntu.sources" | sort -u |
+                    while IFS= read -r file; do cat "$file"; done >> "$TRACE"
+            fi ;;
         Dir::Etc::sourcelist=*/reserve/sources.list) copied_main=${arg#*=} ;;
         Dir::Etc::sourceparts=*/reserve/sources)
             if [ "$MIRRORLIST" = 1 ]; then
@@ -92,13 +104,22 @@ fi''',
                 tool.chmod(0o755)
             filtered = path / 'expected-mirrors'
             filtered.write_text(original_mirrors.split('\n', 1)[1])
-            result = subprocess.run(
-                ['bash', str(ROOT / 'tests/ci_apt.sh'), 'apt-get',
+            args = ['apt-get',
                  '-o', 'Acquire::https::CaInfo=/tmp/system-ca',
                  '-o', f'Dir::Etc::sourcelist={main_file}', '--',
-                 '--no-install-recommends', 'conntrack', 'certbot'],
+                 '--no-install-recommends', 'conntrack', 'certbot']
+            if image_mirrors is not None:
+                secret = path / 'secret'
+                if image_mirrors != 'absent':
+                    secret.write_text(image_mirrors)
+                args = ['--image', '--mirrorlist', str(secret), 'conntrack', 'certbot']
+            config = path / 'apt.conf'
+            config.write_text(f'Dir::Etc::sourcelist "{main_file}";\n')
+            result = subprocess.run(
+                ['bash', str(ROOT / 'tests/ci_apt.sh'), *args],
                 env={**os.environ, 'PATH': f'{path}:{os.environ["PATH"]}',
                      'TRACE': str(trace), 'FAILURE': failure, 'STATUS': str(status),
+                     'APT_CONFIG': str(config), 'IMAGE_MIRRORS': str(int(image_mirrors is not None)),
                      'CI_APT_SOURCEPARTS': str(sources), 'MESSAGE': message,
                      'RESERVE_STATUS': str(reserve_status), 'TMPDIR': tmp,
                      'MIRRORS': str(mirrors), 'MIRRORLIST': str(int(mirrorlist)),
@@ -106,7 +127,7 @@ fi''',
                      'EXPECTED_SECURITY': expected_ages[0], 'EXPECTED_UPDATES': expected_ages[1]},
                 capture_output=True, text=True, timeout=5,
             )
-            self.assertEqual((sources / 'ubuntu.sources').read_text(), original + (f'Valid-Until-Max: {deb822_limit}\n' if deb822_limit is not None else '') + '\n' + stanza)
+            self.assertEqual((sources / 'ubuntu.sources').read_text(), source_data)
             self.assertEqual(mirrors.read_text(), original_mirrors)
             if main is None:
                 self.assertFalse(main_file.exists())
@@ -114,6 +135,76 @@ fi''',
                 self.assertEqual(main_file.read_text(), main)
             self.assertFalse(list(path.glob('twpm-apt.*')))
             return result, trace.read_text().splitlines() if trace.exists() else []
+
+    def test_image_regional_primary_and_canonical_reserve(self):
+        regional = 'http://azure.archive.ubuntu.com/ubuntu/'
+        mirrorlist = (f'{regional}\tpriority:1\n'
+                      'https://archive.ubuntu.com/ubuntu/\tpriority:2\n'
+                      'https://security.ubuntu.com/ubuntu/\tpriority:3\n')
+        network_error = (f'Err:2 {regional} noble InRelease\n'
+                         '  Could not connect to azure.archive.ubuntu.com:80\n'
+                         'E: Failed to fetch mirror+file:/tmp/fixture/dists/noble/InRelease  '
+                         'Could not connect to azure.archive.ubuntu.com:80')
+        for phase, code, message, reserve_code in (
+            ('', 100, '', 0), ('update', 100, network_error, 0),
+            ('--download-only', 124, f'Get:2 {regional} noble/main package', 0),
+            ('update', 100, network_error, 100),
+        ):
+            with self.subTest(phase=phase, code=code, reserve_code=reserve_code):
+                result, trace = self.run_apt(phase, code, message, reserve_status=reserve_code,
+                                             image_mirrors=mirrorlist)
+                self.assertEqual(result.returncode, reserve_code, result.stdout + result.stderr)
+                self.assertIn(f'{regional}\tpriority:1', trace)
+                self.assertNotIn('https://archive.ubuntu.com/ubuntu/\tpriority:2', trace)
+                if phase:
+                    self.assertIn('excludes mirrorlist host azure.archive.ubuntu.com', result.stderr)
+                    self.assertTrue(any('/reserve/lists' in line and ' update' in line for line in trace))
+                if reserve_code:
+                    self.assertFalse(any('--no-download' in line for line in trace))
+                else:
+                    self.assertTrue(any('--no-download install' in line for line in trace))
+                    if phase:
+                        self.assertTrue(any('/reserve/archives' in line and '--download-only' in line
+                                            for line in trace))
+                        self.assertIn('/reserve/archives', trace[-1])
+
+    def test_image_integrity_errors_cannot_trigger_reserve(self):
+        mirrorlist = 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'
+        regional_error = ('Err:1 http://azure.archive.ubuntu.com/ubuntu noble-security InRelease\n'
+                          '  Could not connect to azure.archive.ubuntu.com:80\n')
+        for error in ('E: The repository is not signed.',
+                      'E: Release file is expired.',
+                      'E: Failed to fetch mirror+file:/fixture/pkg.deb  Hash Sum mismatch'):
+            with self.subTest(error=error):
+                result, trace = self.run_apt('update', 100, regional_error + error,
+                                             image_mirrors=mirrorlist)
+                self.assertEqual(result.returncode, 100, result.stderr)
+                self.assertNotIn('switching to reserve', result.stderr)
+                self.assertFalse(any('/reserve/' in line or '--no-download' in line for line in trace))
+
+    def test_image_mirrorlist_missing_or_invalid(self):
+        for mirrorlist in ('', 'http://mirror.example.invalid/ubuntu/\tpriority:1\n',
+                           'http://azure.archive.ubuntu.com/ubuntu/\ttype:deb\n',
+                           'https://archive.ubuntu.com/ubuntu/\tpriority:2\n',
+                           'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'
+                           'http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n'):
+            with self.subTest(mirrorlist=mirrorlist):
+                result, trace = self.run_apt(image_mirrors=mirrorlist)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('APT image mirrorlist rejected', result.stderr)
+                self.assertEqual(trace, [])
+        result, trace = self.run_apt(image_mirrors='absent')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('APT image regional mirrorlist unavailable', result.stderr)
+        self.assertIn('--no-download install', trace[-1])
+
+    def test_image_deadline_without_distinct_confirmed_reserve(self):
+        for mirrorlist in ('absent', 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n'):
+            with self.subTest(mirrorlist=mirrorlist):
+                result, trace = self.run_apt('--download-only', 124, image_mirrors=mirrorlist)
+                self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
+                self.assertIn('APT has no confirmed distinct reserve', result.stderr)
+                self.assertFalse(any('/reserve/' in line or '--no-download' in line for line in trace))
 
     def test_verified_download_precedes_local_install(self):
         result, calls = self.run_apt()
@@ -190,6 +281,7 @@ fi''',
         updates = (f'deb [arch=amd64 signed-by=/fixture.gpg valid-until-max=90000] '
                    f'{regional} noble-updates universe')
         canonical = 'deb https://archive.ubuntu.com/ubuntu/ noble-updates main'
+        canonical_security = 'deb https://archive.ubuntu.com/ubuntu/ noble-security main'
         third_party = 'deb [valid-until-max=400000] https://packages.example.invalid/ubuntu noble-security main'
         bounded_security = ('deb [check-valid-until=yes valid-until-max=172800] '
                             'https://security.ubuntu.com/ubuntu/ noble-security main')
@@ -197,7 +289,10 @@ fi''',
                            'https://archive.ubuntu.com/ubuntu/ noble-updates universe')
         bounded_canonical = ('deb [check-valid-until=yes valid-until-max=259200] '
                              'https://archive.ubuntu.com/ubuntu/ noble-updates main')
+        bounded_canonical_security = ('deb [check-valid-until=yes valid-until-max=172800] '
+                                      'https://archive.ubuntu.com/ubuntu/ noble-security main')
         for primary, reserve in (
+            ([canonical_security, security], [bounded_canonical_security, bounded_security]),
             ([security], [bounded_security]),
             ([canonical], [bounded_canonical]),
             ([third_party], [third_party]),

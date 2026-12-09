@@ -20,6 +20,9 @@ boot_log_context() {
         /APT found no mirrorlist host/ { report("APT found no mirrorlist host") }
         /APT ambiguous mirrorlist hosts/ { report("APT found multiple failing mirrorlist hosts") }
         /APT has no confirmed distinct reserve/ { report("APT has no confirmed distinct reserve") }
+        /APT (runner|image) mirrorlist rejected/ { report("APT runner mirrorlist rejected") }
+        /APT (runner|image) regional mirrorlist unavailable/ { report("APT regional mirrorlist unavailable") }
+        /APT image uses the runner regional mirrorlist/ { report("APT image uses regional mirrorlist") }
         /APT switching to reserve/ { report("APT switched to the reserve") }
         /failed to solve/ {
             report("Docker build failed to solve")

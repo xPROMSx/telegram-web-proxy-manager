@@ -19,18 +19,32 @@ class BootDiagnosticsTests(unittest.TestCase):
         self.work = self.root / "evidence"
         scripts = self.root / "tests"
         scripts.mkdir()
-        for path in TESTS.glob("update_boot*.sh"):
+        for path in [*TESTS.glob("update_boot*.sh"), TESTS / "ci_apt.sh"]:
             shutil.copy2(path, scripts)
         (scripts / "update_boot_host.py").write_text(
             "from pathlib import Path\nimport sys\n"
             "print('fixture host reached')\n"
             "(Path(sys.argv[2]) / 'boot-26.04' / 'disk.img').touch()\n"
         )
+        self.sources = self.root / "sources"
+        self.sources.mkdir()
+        apt_config = self.root / "apt.conf"
+        apt_config.write_text(f'Dir::Etc::sourceparts "{self.sources}/";\n'
+                              f'Dir::Etc::sourcelist "{self.root / "sources.list"}";\n')
+        self.mirrorlist = self.root / "runner-mirrors"
         docker = self.root / "docker"
         docker.write_text(r"""#!/usr/bin/env bash
 set -Eeuo pipefail
 case $1 in
     build|export)
+        if [[ $1 == build ]]; then
+            for arg; do
+                case "$arg" in
+                    id=ubuntu_mirrors,src=*) cmp -- "${arg#*,src=}" "$FIXTURE_MIRRORS"
+                        printf 'mirrorlist mounted via secret\n' >"$TELEMT_UPDATE_BOOT_DIR/mirrorlist-used" ;;
+                esac
+            done
+        fi
         if [[ $1 == "$FAIL_STAGE" ]]; then
             printf '::warning::%s No space left on device\n' "$FIXTURE_SECRET" >&2
             exit 42
@@ -61,7 +75,8 @@ esac
         self.environment = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
                                 TELEMT_UPDATE_BOOT_DIR=str(self.work),
                                 TELEMT_UPDATE_ARTIFACTS=str(self.root / "artifacts"),
-                                FIXTURE_SECRET=SECRET)
+                                FIXTURE_SECRET=SECRET, APT_CONFIG=str(apt_config),
+                                FIXTURE_MIRRORS=str(self.mirrorlist))
 
     def run_boot(self, fail=""):
         result = subprocess.run(
@@ -79,8 +94,25 @@ esac
         self.assertIn("Boot prep start: docker-build (docker build)", output)
         self.assertIn("Boot prep start: docker-export (docker export)", output)
         self.assertIn("fixture host reached", output)
+        self.assertFalse((self.work / "mirrorlist-used").exists())
         self.assertFalse((self.work / "ubuntu-26.04.tar").exists())
         self.assertFalse((self.work / "boot-26.04" / "disk.img").exists())
+
+    def test_runner_mirrorlist_is_sent_as_buildkit_secret_and_removed(self):
+        for host in ("azure.archive.ubuntu.com", "us-east-2.ec2.archive.ubuntu.com"):
+            with self.subTest(host=host):
+                (self.sources / "ubuntu.sources").write_text(
+                    f"Types: deb\nURIs: mirror+file:{self.mirrorlist}\nSuites: noble\n"
+                )
+                self.mirrorlist.write_text(
+                    f"http://{host}/ubuntu/\tpriority:1\n"
+                    "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                )
+                code, output = self.run_boot("build")
+                self.assertEqual(code, 42, output)
+                self.assertTrue((self.work / "mirrorlist-used").exists())
+                self.assertFalse(list(self.work.glob("*/apt-mirrors.txt")))
+                self.assertNotIn(host, output)
 
     def test_build_and_export_failures_keep_status_and_publish_only_safe_context(self):
         for command in ("build", "export"):
