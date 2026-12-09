@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class AptTests(unittest.TestCase):
     def run_apt(self, failure='', status=100, message='', reserve_status=0, mirrorlist=False,
-                main=None, expected_main=''):
+                main=None, expected_main='', deb822_limit=None, expected_ages=('172800', '259200')):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             trace = path / 'trace'
@@ -36,7 +36,7 @@ class AptTests(unittest.TestCase):
                         'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
             stanza = ('Types: deb\nURIs: https://packages.example.invalid/ubuntu\n'
                       'Suites: noble\nComponents: main\n')
-            (sources / 'ubuntu.sources').write_text(original + '\n' + stanza)
+            (sources / 'ubuntu.sources').write_text(original + (f'Valid-Until-Max: {deb822_limit}\n' if deb822_limit is not None else '') + '\n' + stanza)
             for name, script in {
                 'timeout': '''printf "timeout %s %s %s\\n" "$1" "$2" "$3" >> "$TRACE"
 shift 3
@@ -64,8 +64,11 @@ for arg do
             fi
             grep -Fxq 'URIs: https://packages.example.invalid/ubuntu' "${arg#*=}/ubuntu.sources" &&
             grep -Fxq 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' "${arg#*=}/ubuntu.sources" &&
-            grep -Fxq 'Valid-Until-Max: 172800' "${arg#*=}/ubuntu.sources" &&
-            grep -Fxq 'Valid-Until-Max: 259200' "${arg#*=}/ubuntu.sources" || exit 99 ;;
+            actual=$(awk '/^Suites: / {suite=$2} /^Valid-Until-Max: / && (suite == "noble-updates" || suite == "noble-security") {print suite "=" $2}' "${arg#*=}/ubuntu.sources" | paste -sd ',' -)
+            if [ "$actual" != "noble-updates=$EXPECTED_UPDATES,noble-security=$EXPECTED_SECURITY" ]; then
+                printf 'Deb822 actual %s; expected security=%s updates=%s\n' "$actual" "$EXPECTED_SECURITY" "$EXPECTED_UPDATES" >&2
+                exit 99
+            fi ;;
     esac
     if [ "$arg" = "$FAILURE" ]; then
         if [ "$reserve" = yes ]; then
@@ -99,10 +102,11 @@ fi''',
                      'CI_APT_SOURCEPARTS': str(sources), 'MESSAGE': message,
                      'RESERVE_STATUS': str(reserve_status), 'TMPDIR': tmp,
                      'MIRRORS': str(mirrors), 'MIRRORLIST': str(int(mirrorlist)),
-                     'FILTERED': str(filtered), 'EXPECTED_MAIN': str(expected_main_file)},
+                     'FILTERED': str(filtered), 'EXPECTED_MAIN': str(expected_main_file),
+                     'EXPECTED_SECURITY': expected_ages[0], 'EXPECTED_UPDATES': expected_ages[1]},
                 capture_output=True, text=True, timeout=5,
             )
-            self.assertEqual((sources / 'ubuntu.sources').read_text(), original + '\n' + stanza)
+            self.assertEqual((sources / 'ubuntu.sources').read_text(), original + (f'Valid-Until-Max: {deb822_limit}\n' if deb822_limit is not None else '') + '\n' + stanza)
             self.assertEqual(mirrors.read_text(), original_mirrors)
             if main is None:
                 self.assertFalse(main_file.exists())
@@ -203,6 +207,19 @@ fi''',
                 failure = 'E: Failed to fetch http://primary.invalid/index  Connection timed out'
                 result, _ = self.run_apt('update', 100, failure, main='\n'.join(primary)+'\n',
                                          expected_main='\n'.join(reserve)+'\n')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_deb822_reserve_age_numeric_comparison(self):
+        for value, security, updates in (
+            ('90000', '90000', '90000'),
+            ('1000000', '172800', '259200'),
+            (None, '172800', '259200'),
+            ('0', '172800', '259200'),
+        ):
+            with self.subTest(value=value):
+                error = 'E: Failed to fetch http://primary.invalid/index  Connection timed out'
+                result, _ = self.run_apt('update', 100, error, deb822_limit=value,
+                                         expected_ages=(security, updates))
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_ambiguous_mirrorlist_reports_only_candidate_hosts(self):

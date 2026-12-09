@@ -177,7 +177,7 @@ prepare_reserve() {
                     if (match(content, /\nValid-Until-Max:[ \t]*[0-9]+/)) {
                         limit = substr(content, RSTART, RLENGTH)
                         sub(/^[^:]+:[ \t]*/, "", limit)
-                        if (limit > 0 && limit < max) max = limit
+                        if (limit + 0 > 0 && limit + 0 < max) max = limit + 0
                         sub(/\nValid-Until-Max:[^\n]+/, "", content)
                     }
                     sub(/\nCheck-Valid-Until:[^\n]+/, "", content)
