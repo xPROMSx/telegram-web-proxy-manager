@@ -2,17 +2,22 @@
 # Runs ONLY inside the disposable Docker image; materializes an actual ext4 VM.
 set -Eeuo pipefail
 family=$1
-mkdir -p /tmp/twm-guest
-cd /tmp/twm-guest
-tar -xf "/work/ubuntu-$family.tar"
-printf 'virtio_pci\nvirtio_blk\next4\n9p\n9pnet\n9pnet_virtio\n' >>etc/initramfs-tools/modules
-chroot /tmp/twm-guest update-initramfs -u -k all >"/work/prepare-$family.log" 2>&1
-mkdir -p opt/telemt-web-manager/lib mnt/source mnt/evidence
-cp /src/telemt-web-manager.sh opt/telemt-web-manager/telemt-web-manager.sh
-cp /src/lib/safety.py opt/telemt-web-manager/lib/safety.py
-chmod 0755 opt/telemt-web-manager/telemt-web-manager.sh
-chmod 0644 opt/telemt-web-manager/lib/safety.py
-cat >etc/systemd/system/twm-universal-tests.service <<'UNIT'
+boot_logs=/work/$2
+# shellcheck source=tests/update_boot_diagnostics.sh
+source /src/tests/update_boot_diagnostics.sh
+exec 3>>"$boot_logs/guest-status"
+
+configure_initramfs() {
+    printf 'virtio_pci\nvirtio_blk\next4\n9p\n9pnet\n9pnet_virtio\n' >>etc/initramfs-tools/modules
+}
+
+prepare_guest_files() {
+    mkdir -p opt/telemt-web-manager/lib mnt/source mnt/evidence
+    cp /src/telemt-web-manager.sh opt/telemt-web-manager/telemt-web-manager.sh
+    cp /src/lib/safety.py opt/telemt-web-manager/lib/safety.py
+    chmod 0755 opt/telemt-web-manager/telemt-web-manager.sh
+    chmod 0644 opt/telemt-web-manager/lib/safety.py
+    cat >etc/systemd/system/twm-universal-tests.service <<'UNIT'
 [Unit]
 Wants=network-online.target
 After=basic.target network-online.target telemt.service
@@ -29,21 +34,24 @@ StandardError=journal+console
 [Install]
 WantedBy=multi-user.target
 UNIT
-mkdir -p etc/systemd/system/multi-user.target.wants
-ln -sf /dev/null etc/systemd/system/systemd-networkd-wait-online.service
-ln -s ../twm-universal-tests.service etc/systemd/system/multi-user.target.wants/twm-universal-tests.service
-rm -f etc/machine-id
-mkdir -p "/work/boot-$family"
-# Docker creates guest artifacts as root; let the host runner unlink its own
-# private VM disk after validation without sudo or permissive directory modes.
-chmod 0700 "/work/boot-$family"
-chown --reference=/work "/work/boot-$family"
-cp boot/vmlinuz-*-generic "/work/boot-$family/vmlinuz"
-cp boot/initrd.img-*-generic "/work/boot-$family/initrd.img"
-truncate -s 6G "/work/boot-$family/disk.img"
-# A real partition-backed root reproduces systemd resolving filesystem vda1
-# to backing device vda for IOWriteBandwidthMax; no additional VM is needed.
-python3 - "/work/boot-$family/disk.img" <<'PY'
+    mkdir -p etc/systemd/system/multi-user.target.wants
+    ln -sf /dev/null etc/systemd/system/systemd-networkd-wait-online.service
+    ln -s ../twm-universal-tests.service etc/systemd/system/multi-user.target.wants/twm-universal-tests.service
+    rm -f etc/machine-id
+}
+
+prepare_output_dir() {
+    mkdir -p "/work/boot-$family"
+    # Docker creates guest artifacts as root; let the host runner unlink its own
+    # private VM disk after validation without sudo or permissive directory modes.
+    chmod 0700 "/work/boot-$family"
+    chown --reference=/work "/work/boot-$family"
+}
+
+partition_disk() {
+    # A real partition-backed root reproduces systemd resolving filesystem vda1
+    # to backing device vda for IOWriteBandwidthMax; no additional VM is needed.
+    python3 - "/work/boot-$family/disk.img" <<'PY'
 import struct
 import sys
 with open(sys.argv[1], 'r+b') as disk:
@@ -52,5 +60,19 @@ with open(sys.argv[1], 'r+b') as disk:
     mbr[510:512]=b'\x55\xaa'
     disk.write(mbr)
 PY
-mke2fs -q -t ext4 -b 4096 -F -E offset=1048576 -d /tmp/twm-guest \
-    "/work/boot-$family/disk.img" 1572608
+}
+
+boot_stage guest-workdir 'mkdir guest root' mkdir -p /tmp/twm-guest
+cd /tmp/twm-guest
+boot_stage rootfs-extract 'tar -xf Ubuntu rootfs' tar -xf "/work/ubuntu-$family.tar"
+boot_stage initramfs-modules 'append guest initramfs modules' configure_initramfs
+boot_stage initramfs 'chroot update-initramfs -u -k all' chroot /tmp/twm-guest update-initramfs -u -k all
+boot_stage guest-files 'copy manager files and prepare systemd test unit' prepare_guest_files
+boot_stage guest-output 'mkdir, chmod and chown guest output directory' prepare_output_dir
+boot_stage kernel-copy 'cp vmlinuz' cp boot/vmlinuz-*-generic "/work/boot-$family/vmlinuz"
+boot_stage initrd-copy 'cp initrd.img' cp boot/initrd.img-*-generic "/work/boot-$family/initrd.img"
+boot_stage disk-create 'truncate -s 6G' truncate -s 6G "/work/boot-$family/disk.img"
+boot_stage disk-partition 'python3 write disk partition table' partition_disk
+boot_stage disk-format 'mke2fs ext4 with partition offset and guest root' \
+    mke2fs -q -t ext4 -b 4096 -F -E offset=1048576 -d /tmp/twm-guest \
+        "/work/boot-$family/disk.img" 1572608

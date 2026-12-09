@@ -50,19 +50,25 @@ Each attempt has a 3-minute wall deadline for index refresh and a separate
 same deadlines. The two attempts can use up to 16 minutes of network-phase
 budget in total, plus shutdown grace and local installation time.
 If the primary returns a recognized transport error or reaches a deadline
-without an APT error, one reserve can be tried. With a direct Ubuntu URI it
-uses the Canonical archive/security endpoints. With a runner mirrorlist it
-copies the list and excludes only one positively identified host. Each
-attempt uses its own temporary index and archive directories. The reserve also
-uses temporary copies of both source locations. It redirects recognized regional
-Ubuntu entries in the main sources.list and preserves unrelated entries.
-Local installation starts only after all packages are downloaded. The reserve preserves the Ubuntu archive keyring
-and caps signed Ubuntu security and updates index ages at 48 and 72 hours
-respectively in both source formats.
+without a fatal APT diagnostic, one reserve can be tried. The host helper uses
+Canonical Archive and Security for direct Ubuntu sources. With a runner
+mirrorlist it copies the list and excludes only one positively identified host.
+Each attempt uses its own temporary index and archive directories. The reserve
+copies both source locations and preserves unrelated entries. Local installation
+starts after all packages are downloaded. The Ubuntu archive keyring and stricter
+existing limits are preserved. The reserve caps signed security and updates
+index ages at 48 and 72 hours respectively in both source formats.
 Invalid signatures, expired indexes, hash mismatches and unclassified APT
-errors stop the job. System sources are never written. Image builds retain
-their temporary HTTPS source copy and CA mount; a Canonical primary is not
-retried as its own reserve.
+errors stop the job. System sources are never written.
+
+The QEMU image build reads the mirrorlist referenced by the runner APT
+configuration and mounts its validated snapshot as an optional BuildKit secret
+alongside the required system CA secret. The temporary image sources offer
+only its single regional archive for the primary attempt. After a qualifying
+failure identifies that host, the helper fetches fresh indexes and packages
+from HTTPS Canonical Archive and Security. A missing runner mirrorlist leaves
+the regular image HTTPS sources in use without a regional reserve. The ARM
+image retains its existing HTTPS sources and CA mount.
 
 Static runs Bash syntax, ShellCheck, Python syntax, SHA256-pinned actionlint,
 offline documentation/pin consistency and CI meta-tests. `tests/suites.json` and
@@ -430,7 +436,14 @@ verifies the 3.5.12 baseline archive and embedded ELF identity. It executes no E
 
 `update_boot.sh` runs offline disposable QEMU guests with real Ubuntu 24.04 and
 26.04 PID 1 systemd. System jobs require KVM via only `/dev/kvm`; there is no
-automatic TCG fallback. The guest retains 2 vCPU, 1536 MiB RAM, the same CPU model,
+automatic TCG fallback. Preparation reports the Docker and guest image stages,
+the failing command description and its exit code. It scans at most the last
+16 KiB and 80 lines for fixed error messages. Complete preparation logs stay in
+the private runner directory. Guest stage messages are included when Docker
+returns. `test_update_boot_diagnostics.py` uses mock commands to verify status
+propagation, bounded output and secret suppression.
+
+The guest retains 2 vCPU, 1536 MiB RAM, the same CPU model,
 all deadlines and the networkless, capability-restricted container. Each family
 exercises the official 3.5.12 baseline and full
 3.5.13 Update: exact generated TOML/base unit, real Telemt UID/CAP_NET_ADMIN,

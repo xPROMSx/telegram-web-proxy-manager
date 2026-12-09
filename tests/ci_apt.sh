@@ -3,12 +3,76 @@
 set -euo pipefail
 export LC_ALL=C
 
+regional_mirror() {
+    [[ -f $1 && -r $1 ]] || return 1
+    awk '
+        /^[[:space:]]*(#|$)/ { next }
+        NF > 2 || (NF == 2 && ($2 !~ /^priority:[0-9]+$/ || $0 !~ /\tpriority:/)) {
+            invalid = 1; exit
+        }
+        $1 ~ /^https?:\/\/(azure\.archive|[a-z0-9-]+\.ec2\.archive)\.ubuntu\.com\/ubuntu\/?$/ {
+            line = $0; regional++; next
+        }
+        $1 ~ /^https?:\/\/(archive|security)\.ubuntu\.com\/ubuntu\/?$/ { next }
+        { invalid = 1; exit }
+        END { if (invalid || regional != 1) exit 1; print line }
+    ' "$1"
+}
+
+apt_path() {
+    local config
+    config=$(apt-config "${@:3}" shell path "$1/$2") || return
+    [[ $config == "path='"*\' && $config != *$'\n'* ]] || return 1
+    config=${config#"path='"}
+    printf '%s\n' "${config%\'}"
+}
+
+runner_mirrorlist() {
+    local parts main file mirror
+    parts=$(apt_path Dir::Etc::sourceparts d)
+    main=$(apt_path Dir::Etc::sourcelist f)
+    {
+        if [[ -f $parts/ubuntu.sources ]]; then
+            awk -v RS='' -F '\n' '
+                /(^|\n)Enabled:[ \t]+[Nn][Oo]([ \t]*$|\n)/ { next }
+                { for (i = 1; i <= NF; i++) if ($i ~ /^URIs:/) print $i }
+            ' "$parts/ubuntu.sources"
+        fi
+        if [[ -f $main ]]; then
+            sed -nE 's/^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?([^[:space:]]+).*/\3/p' "$main"
+        fi
+    } | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^mirror\+file:/) print $i }' | sort -u > "$1.paths"
+    mirror=$(<"$1.paths")
+    rm -- "$1.paths"
+    if [[ -z $mirror ]]; then
+        printf 'APT runner regional mirrorlist unavailable\n' >&2
+        return 0
+    fi
+    file=${mirror#mirror+file:}
+    if [[ $file != /* || $file == *$'\n'* ]] || ! regional_mirror "$file" >/dev/null; then
+        printf 'APT runner mirrorlist rejected\n' >&2
+        return 1
+    fi
+    cp -- "$file" "$1"
+}
+
+if [[ ${1:-} == --runner-mirrorlist ]]; then
+    runner_mirrorlist "$2"
+    exit
+fi
+
 work=$(mktemp -d "${TMPDIR:-/tmp}/twpm-apt.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 chmod 0755 "$work"
 source_dir=${CI_APT_SOURCEPARTS:-/etc/apt/sources.list.d}
+image_mirrors=
+image_regional=false
 if [[ ${1:-} == --image ]]; then
     shift
+    if [[ ${1:-} == --mirrorlist ]]; then
+        image_mirrors=$2
+        shift 2
+    fi
     mkdir "$work/image-sources"
     cp -r "$source_dir/." "$work/image-sources/"
     source_dir=$work/image-sources
@@ -39,7 +103,7 @@ filter_mirrors() {
             if ($1 ~ /^https?:\/\//) listed[host($1)] = 1
             next
         }
-        /^(E|Error): Failed to fetch / || (status == 124 && /^(Get|Ign|Err):/) {
+        /^(E|Error): Failed to fetch |^Err:/ || (status == 124 && /^(Get|Ign):/) {
             for (i = 1; i <= NF; i++)
                 if ($i ~ /^https?:\/\// && listed[host($i)] &&
                     host($i) ~ /^[a-zA-Z0-9.-]+(:[0-9]+)?$/) observed[host($i)] = 1
@@ -53,7 +117,8 @@ filter_mirrors() {
             return 1 ;;
         *) failed_host=$candidates ;;
     esac
-    awk -v failed="$failed_host" '
+    if [[ $image_regional == false ]]; then
+        awk -v failed="$failed_host" '
         {
             uri = $1
             sub(/^https?:\/\//, "", uri)
@@ -63,17 +128,18 @@ filter_mirrors() {
             print
         }
         END { if (!remaining) exit 1 }
-    ' "$original" > "$filtered" || return
+        ' "$original" > "$filtered" || return
+    fi
     printf 'APT reserve excludes mirrorlist host %s\n' "$failed_host" >&2
 }
 
 copy_main_sources() {
-    local main=$1 mirror=$2
+    local main=$1 output=$2 mirror=$3 target=$4 regional=${5:-}
     if [[ ! -e $main ]]; then
-        : > "$work/reserve/sources.list" || return
+        : > "$output" || return
         return 3
     fi
-    awk -v mirror="$mirror" -v filtered="mirror+file:$work/reserve/mirrors.txt" \
+    awk -v mirror="$mirror" -v target="$target" -v regional="$regional" \
         -v security_age="$security_age" -v updates_age="$updates_age" '
         function set_option(options, key, value, re) {
             re = "(^|[ \t]+)" key "=[^ \t]+"
@@ -88,14 +154,16 @@ copy_main_sources() {
             rest = substr($0, RLENGTH + 1)
             split(rest, fields, /[[:space:]]+/)
             uri = fields[1]
-            if (mirror != "" && uri == mirror) uri = filtered
-            else if (uri ~ /^https?:\/\/([a-z0-9-]+\.)+archive\.ubuntu\.com\/ubuntu\/?$/) {
-                host = fields[2] ~ /-security$/ ? "security" : "archive"
-                uri = "https://" host ".ubuntu.com/ubuntu/"
-            } else if (uri !~ /^https?:\/\/(archive|security)\.ubuntu\.com\/ubuntu\/?$/) {
+            if ((mirror == "" || uri != mirror) &&
+                uri !~ /^https?:\/\/(([a-z0-9-]+\.)*archive|security)\.ubuntu\.com\/ubuntu\/?$/) {
                 print
                 next
             }
+            host = fields[2] ~ /-security$/ ? "security" : "archive"
+            if (regional != "") uri = regional
+            else if (uri == mirror && target != "") uri = target
+            else if (uri == mirror || uri ~ /^https?:\/\/([a-z0-9-]+\.)+archive\.ubuntu\.com\/ubuntu\/?$/)
+                uri = "https://" host ".ubuntu.com/ubuntu/"
             if (uri != fields[1]) changed = 1
 
             max = fields[2] ~ /-security$/ ? security_age : (fields[2] ~ /-updates$/ ? updates_age : 0)
@@ -122,28 +190,14 @@ copy_main_sources() {
         }
         { print }
         END { if (invalid) exit 2; if (!changed) exit 3 }
-    ' "$main" > "$work/reserve/sources.list"
+    ' "$main" > "$output"
 }
 
-prepare_reserve() {
-    local sources=$work/reserve/sources mirror original main config status=0 main_status=0
-    [[ -f $source_dir/ubuntu.sources ]] || return 1
-    mkdir -p "$sources" && cp -r "$source_dir/." "$sources/" || return
-    config=$(apt-config "${apt[@]:1}" shell main Dir::Etc::sourcelist/f) || return
-    [[ $config == "main='"*"'" ]] || return 1
-    main=${config#"main='"}
-    main=${main%"'"}
-    mirror=$(awk '/^URIs: mirror\+file:/ { print $2 }' "$source_dir/ubuntu.sources" | sort -u)
-    if [[ -n $mirror ]]; then
-        original=${mirror#mirror+file:}
-        [[ $original == /* && $original != *$'\n'* && -r $original ]] || return 1
-        filter_mirrors "$original" "$work/reserve/mirrors.txt" || return
-    fi
-    copy_main_sources "$main" "$mirror" || main_status=$?
-    (( main_status == 0 || main_status == 3 )) || return "$main_status"
+copy_deb822_sources() {
     # Replace only the URI in the Ubuntu deb822 stanzas. Keep the suites,
     # components and Ubuntu archive keyring, and leave other sources alone.
-    awk -v mirror="$mirror" -v filtered="mirror+file:$work/reserve/mirrors.txt" \
+    local input=$1 output=$2 mirror=$3 target=$4 regional=${5:-}
+    awk -v mirror="$mirror" -v target="$target" -v regional="$regional" \
         -v security_age="$security_age" -v updates_age="$updates_age" '
         BEGIN { RS=""; ORS="\n\n" }
         !/(^|\n)URIs:/ { print; next }
@@ -166,7 +220,8 @@ prepare_reserve() {
                 content = $0
                 host = suite ~ /-security$/ ? "security" : "archive"
                 uri = "URIs: https://" host ".ubuntu.com/ubuntu/"
-                if (old == "URIs: " mirror) uri = "URIs: " filtered
+                if (regional != "") uri = "URIs: " regional
+                else if (old == "URIs: " mirror && target != "") uri = "URIs: " target
                 if (old != uri && old "/" != uri) changed = 1
                 sub(/(^|\n)URIs:[^\n]+/, "\n" uri, content)
                 sub(/(^|\n)Suites:[^\n]+/, "\nSuites: " suite, content)
@@ -187,7 +242,50 @@ prepare_reserve() {
             }
         }
         END { if (invalid) exit 2; if (!changed) exit 3 }
-    ' "$source_dir/ubuntu.sources" > "$sources/ubuntu.sources" || status=$?
+    ' "$input" > "$output"
+}
+
+prepare_image_sources() {
+    local mirrors=$work/image-mirrors.txt uri main status=0
+    if [[ ! -e $image_mirrors ]]; then
+        printf 'APT image regional mirrorlist unavailable\n' >&2
+        return
+    fi
+    if ! regional_mirror "$image_mirrors" > "$mirrors"; then
+        printf 'APT image mirrorlist rejected\n' >&2
+        return 1
+    fi
+    chmod 0644 "$mirrors"
+    # Keep Canonical out of the primary transaction so APT cannot mix mirrors
+    # within that attempt. The reserve fetches its own indexes and archives.
+    uri=mirror+file:$mirrors
+    copy_deb822_sources "$source_dir/ubuntu.sources" "$work/image-ubuntu.sources" '' '' "$uri"
+    mv -- "$work/image-ubuntu.sources" "$source_dir/ubuntu.sources"
+    main=$(apt_path Dir::Etc::sourcelist f "${apt[@]:1}")
+    copy_main_sources "$main" "$work/image-sources.list" '' '' "$uri" || status=$?
+    (( status == 0 || status == 3 ))
+    apt+=(-o "Dir::Etc::sourcelist=$work/image-sources.list")
+    image_regional=true
+    printf 'APT image uses the runner regional mirrorlist\n' >&2
+}
+
+prepare_reserve() {
+    local sources=$work/reserve/sources mirror original main target='' status=0 main_status=0
+    [[ -f $source_dir/ubuntu.sources ]] || return 1
+    mkdir -p "$sources" && cp -r "$source_dir/." "$sources/" || return
+    main=$(apt_path Dir::Etc::sourcelist f "${apt[@]:1}") || return
+    mirror=$(awk '/^URIs: mirror\+file:/ { print $2 }' "$source_dir/ubuntu.sources" | sort -u)
+    if [[ -n $mirror ]]; then
+        original=${mirror#mirror+file:}
+        [[ $original == /* && $original != *$'\n'* && -r $original ]] || return 1
+        filter_mirrors "$original" "$work/reserve/mirrors.txt" || return
+        if [[ $image_regional == false ]]; then
+            target=mirror+file:$work/reserve/mirrors.txt
+        fi
+    fi
+    copy_main_sources "$main" "$work/reserve/sources.list" "$mirror" "$target" || main_status=$?
+    (( main_status == 0 || main_status == 3 )) || return "$main_status"
+    copy_deb822_sources "$source_dir/ubuntu.sources" "$sources/ubuntu.sources" "$mirror" "$target" || status=$?
     if (( status == 3 )); then
         (( main_status == 0 ))
     else
@@ -229,6 +327,10 @@ timed_apt() {
     (( statuses[1] == 0 )) || return 1
     return "${statuses[0]}"
 }
+
+if [[ -n $image_mirrors ]]; then
+    prepare_image_sources
+fi
 
 phase=''
 fetch() {
