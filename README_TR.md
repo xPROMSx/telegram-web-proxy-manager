@@ -21,6 +21,13 @@ Tek VPS, ayrı bir alan adı ve Telegram'a eklemeye hazır bağlantı.
 
 [📦 Sürümler](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ Destekle](#-geliştirmeyi-destekleyin) · [🐛 Sorun bildir](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 Topluluk](https://t.me/promsdev)
 
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+  <picture>
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
+    <img src="docs/assets/readme/premium-en.svg" width="900" alt="VPS PREMIUM MANAGER hakkında daha fazla bilgi">
+  </picture>
+</a>
+
 </div>
 
 **Telegram Web Proxy Manager (TWPM)**, Ubuntu çalıştıran bir VPS üzerinde kendi Telegram WEB proxy'nizi kurup yönetmenizi sağlayan ücretsiz ve açık kaynaklı bir araçtır. [Telemt](https://github.com/telemt/telemt) kurar, mevcut Nginx'in desteklenen alan adı yönlendirmesini kullanır, doğrulanmış bir Let's Encrypt sertifikası alır veya yeniden kullanır ve çok sayfalı, tam kapsamlı bir kamuflaj sitesi oluşturur. Başarılı kurulumun ardından Telegram'a eklemeye hazır bir proxy bağlantısı alırsınız.
@@ -148,6 +155,19 @@ Başarılı bir HTTPS veya WEB kontrolü yalnızca sınanan senaryoyu doğrular;
 ## 💬 Topluluk ve geri bildirim
 
 xPROMSx projelerinin haberlerini [@promsdev Telegram kanalından](https://t.me/promsdev) takip edin. Sorularınızı ve önerilerinizi [kanala mesaj göndererek](https://t.me/promsdev?direct) iletebilir, hataları [GitHub Issues](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) üzerinden bildirebilirsiniz.
+
+## 💎 VPS PREMIUM MANAGER
+
+VPS’inizi tek bir menüden yönetin. VPS PREMIUM MANAGER, 3X-UI AUTO NGINX, XRAY AUTO LITE ve Telegram Web Proxy Manager projelerini bir araya getirir.
+
+- Premium üyelerine özel özellikler
+- Büyük güncellemelere erken erişim
+- Özel topluluk ve teknik destek
+- Gelecek özelliklerin seçiminde söz hakkı
+
+Projelerin bağımsız sürümlerini abonelik olmadan ücretsiz kullanmaya devam edebilirsiniz.
+
+[**VPS PREMIUM MANAGER hakkında daha fazla bilgi**](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/)
 
 <a id="support-development"></a>
 

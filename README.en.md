@@ -21,6 +21,13 @@ One VPS, a dedicated domain, and a ready-to-use Telegram connection link.
 
 [📦 Releases](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ Support](#-support-development) · [🐛 Report an issue](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 Community](https://t.me/promsdev)
 
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+  <picture>
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
+    <img src="docs/assets/readme/premium-en.svg" width="900" alt="Explore VPS PREMIUM MANAGER">
+  </picture>
+</a>
+
 </div>
 
 **Telegram Web Proxy Manager (TWPM)** is a free, open-source tool for installing and maintaining your own Telegram WEB proxy on an Ubuntu VPS. It installs [Telemt](https://github.com/telemt/telemt), integrates with your existing supported Nginx routing, obtains or reuses a validated Let's Encrypt certificate, and creates a complete multi-page cover website. Once installation succeeds, you get a ready-to-use Telegram proxy link.
@@ -148,6 +155,19 @@ A successful HTTPS or WEB check confirms only the tested scenario and does not g
 ## 💬 Community & feedback
 
 Follow xPROMSx project news in the [@promsdev Telegram channel](https://t.me/promsdev). Send questions and ideas through [channel messages](https://t.me/promsdev?direct), and report issues through [GitHub Issues](https://github.com/xPROMSx/telegram-web-proxy-manager/issues).
+
+## 💎 VPS PREMIUM MANAGER
+
+Manage your VPS from one menu. VPS PREMIUM MANAGER brings together 3X-UI AUTO NGINX, XRAY AUTO LITE, and Telegram Web Proxy Manager.
+
+- Exclusive Premium features
+- Early access to major updates
+- A private community and technical support
+- A say in which features come next
+
+You can still use each standalone project for free without a subscription.
+
+[**Explore VPS PREMIUM MANAGER**](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/)
 
 <a id="support-development"></a>
 

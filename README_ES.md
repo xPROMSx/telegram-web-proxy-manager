@@ -21,6 +21,13 @@ Un VPS, un dominio exclusivo y un enlace listo para conectar Telegram.
 
 [📦 Versiones](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ Apoyar](#-apoyar-el-desarrollo) · [🐛 Informar de un problema](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 Comunidad](https://t.me/promsdev)
 
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+  <picture>
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
+    <img src="docs/assets/readme/premium-en.svg" width="900" alt="Descubre VPS PREMIUM MANAGER">
+  </picture>
+</a>
+
 </div>
 
 **Telegram Web Proxy Manager (TWPM)** es una herramienta gratuita y de código abierto para instalar y mantener tu propio proxy Telegram WEB en un VPS con Ubuntu. Instala [Telemt](https://github.com/telemt/telemt), utiliza el Nginx ya existente con un enrutamiento por dominio compatible, obtiene o reutiliza un certificado Let's Encrypt validado y crea un sitio de camuflaje completo de varias páginas. Tras una instalación correcta, tendrás un enlace listo para añadir el proxy a Telegram.
@@ -148,6 +155,19 @@ Una comprobación correcta de HTTPS o WEB solo confirma el escenario probado y n
 ## 💬 Comunidad y comentarios
 
 Sigue las novedades de los proyectos xPROMSx en el [canal de Telegram @promsdev](https://t.me/promsdev). Envía preguntas e ideas mediante los [mensajes al canal](https://t.me/promsdev?direct) y notifica errores en [GitHub Issues](https://github.com/xPROMSx/telegram-web-proxy-manager/issues).
+
+## 💎 VPS PREMIUM MANAGER
+
+Gestiona tu VPS desde un solo menú. VPS PREMIUM MANAGER reúne 3X-UI AUTO NGINX, XRAY AUTO LITE y Telegram Web Proxy Manager.
+
+- Funciones exclusivas de Premium
+- Acceso anticipado a las actualizaciones principales
+- Comunidad privada y soporte técnico
+- Participación en la elección de las próximas funciones
+
+Puedes seguir usando las versiones independientes gratis y sin suscripción.
+
+[**Descubre VPS PREMIUM MANAGER**](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/)
 
 <a id="support-development"></a>
 
