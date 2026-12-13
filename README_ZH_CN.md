@@ -21,6 +21,13 @@
 
 [📦 版本发布](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ 支持项目](#-支持项目开发) · [🐛 反馈问题](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 交流反馈](https://t.me/promsdev)
 
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+  <picture>
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
+    <img src="docs/assets/readme/premium-en.svg" width="900" alt="了解 VPS PREMIUM MANAGER">
+  </picture>
+</a>
+
 </div>
 
 **Telegram Web Proxy Manager (TWPM)** 是一款免费的开源工具，用于在 Ubuntu VPS 上安装和维护自己的 Telegram WEB 代理。它会安装 [Telemt](https://github.com/telemt/telemt)，利用现有 Nginx 中受支持的域名路由配置，申请或重复使用经过验证的 Let's Encrypt 证书，并创建完整的多页面伪装网站。安装成功后，你将获得可直接添加到 Telegram 的代理连接链接。
@@ -148,6 +155,19 @@ HTTPS 或 WEB 检查成功仅能确认已测试的场景，不保证能够抵御
 ## 💬 交流与反馈
 
 关注 [Telegram 频道 @promsdev](https://t.me/promsdev)，了解 xPROMSx 项目动态。可以通过[频道私信](https://t.me/promsdev?direct)提出问题和建议，并在 [GitHub Issues](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) 中报告错误。
+
+## 💎 VPS PREMIUM MANAGER
+
+通过一个菜单管理 VPS。VPS PREMIUM MANAGER 集成了 3X-UI AUTO NGINX、XRAY AUTO LITE 和 Telegram Web Proxy Manager。
+
+- Premium 专属功能
+- 抢先体验重大更新
+- 私享社区和技术支持
+- 参与决定优先开发哪些功能
+
+各项目的独立版本仍可免费使用，无需订阅。
+
+[**了解 VPS PREMIUM MANAGER**](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/)
 
 <a id="support-development"></a>
 

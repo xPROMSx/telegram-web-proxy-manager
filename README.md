@@ -21,6 +21,13 @@
 
 [📦 Релизы](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ Поддержать](#-поддержать-разработку) · [🐛 Сообщить о проблеме](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 Обратная связь](https://t.me/promsdev)
 
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/premium/">
+  <picture>
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-ru-mobile.svg">
+    <img src="docs/assets/readme/premium-ru.svg" width="900" alt="Подробнее о VPS PREMIUM MANAGER">
+  </picture>
+</a>
+
 </div>
 
 **Telegram Web Proxy Manager (TWPM)** — бесплатный менеджер с открытым исходным кодом для установки и обслуживания собственного Telegram WEB-прокси на VPS с Ubuntu. Менеджер устанавливает [Telemt](https://github.com/telemt/telemt), использует уже работающий Nginx с поддерживаемой маршрутизацией по домену, получает или повторно использует проверенный сертификат Let's Encrypt и создаёт полноценный многостраничный сайт-прикрытие. После успешной установки вы получаете готовую ссылку для подключения в Telegram.
@@ -148,6 +155,19 @@ telegram-web-proxy-manager
 ## 💬 Обратная связь
 
 Новости и развитие проектов xPROMSx — в [Telegram-канале @promsdev](https://t.me/promsdev). Вопросы и идеи можно [написать напрямую каналу](https://t.me/promsdev?direct), а об ошибках сообщать через [GitHub Issues](https://github.com/xPROMSx/telegram-web-proxy-manager/issues).
+
+## 💎 VPS PREMIUM MANAGER
+
+Управляй VPS из одного меню. VPS PREMIUM MANAGER объединяет 3X-UI AUTO NGINX, XRAY AUTO LITE и Telegram Web Proxy Manager.
+
+- Эксклюзивные возможности Premium
+- Ранний доступ к крупным обновлениям
+- Закрытое сообщество и техническая поддержка
+- Участие в выборе следующих функций
+
+Бесплатные версии проектов остаются доступны без подписки.
+
+[**Подробнее о VPS PREMIUM MANAGER**](https://xpromsx.github.io/3x-ui-auto-nginx/premium/)
 
 <a id="support-development"></a>
 
