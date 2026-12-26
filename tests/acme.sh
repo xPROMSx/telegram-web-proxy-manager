@@ -101,7 +101,8 @@ for scenario in free webroot account-one-webroot account-one-standalone account-
     ss() { if (( ! standalone )) && [[ $scenario != pending-config ]]; then printf occupied; fi; }
     nginx_runtime_identity() { return 0; }
     nginx_port_owned() { [[ $scenario != foreign ]]; }
-    nginx_test() { [[ $scenario != invalid-nginx || ! -e $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf ]]; }
+    acme_site="$NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf"
+    nginx_test() { [[ $scenario != invalid-nginx || ! -e $acme_site ]]; }
     nginx_reload() { printf reload >>"$case_dir/reloads"; }
     systemctl() {
         case $1 in stop|disable|restart) printf forbidden >"$case_dir/forbidden-service-mutation"; return 1;; esac
@@ -251,26 +252,26 @@ for scenario in free webroot account-one-webroot account-one-standalone account-
             [[ $result == 0 && -f $case_dir/certbot-called ]]
             diff -r "$case_dir/original" "$NGINX_ROOT";;
         webroot|probe-reload-ready|empty-webroot)
-            [[ $result == 0 && -f $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf && -d $TMP ]]
+            [[ $result == 0 && -f $acme_site && -d $TMP ]]
             if [[ $scenario == probe-reload-ready ]]; then
                 [[ $(wc -l <"$case_dir/curl-calls") == 3 && $(wc -l <"$case_dir/sleeps") == 2 ]]
             fi
             helper renewal-contract "$CERT_ROOT" "$DOMAIN" "$ACME_ROOT"
-            before=$(sha256sum "$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf")
+            before=$(sha256sum "$acme_site")
             if [[ $scenario == webroot ]]; then
                 fixture_account "$production/$first_account"
                 fixture_account "$production/$second_account"
             fi
             (unset EMAIL AGREE_TOS; ensure_certificate) >"$case_dir/repeated.log" 2>&1 </dev/null
             [[ $(wc -l <"$case_dir/certbot-called") == 1 ]]
-            [[ $(sha256sum "$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf") == "$before" ]]
-            [[ $(grep -c "server_name $DOMAIN;" "$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf") == 1 ]]
-            rm "$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf"
+            [[ $(sha256sum "$acme_site") == "$before" ]]
+            [[ $(grep -c "server_name $DOMAIN;" "$acme_site") == 1 ]]
+            rm "$acme_site"
             diff -r "$case_dir/original" "$NGINX_ROOT";;
         post-validation|post-renewal)
             [[ $result != 0 && -f $case_dir/certbot-called ]]
             [[ -f $CERT_ROOT/live/$DOMAIN/fullchain.pem && -f $CERT_ROOT/renewal/$DOMAIN.conf ]]
-            [[ ! -e $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf && ! -e $ACME_ROOT/.telemt-web-manager ]]
+            [[ ! -e $acme_site && ! -e $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf && ! -e $ACME_ROOT/.telemt-web-manager ]]
             diff -r "$case_dir/original" "$NGINX_ROOT"
             # Fix only the initial defect as an administrator would. Retry must
             # independently refuse the surviving lineage with missing ACME state.

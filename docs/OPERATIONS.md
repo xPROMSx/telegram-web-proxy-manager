@@ -29,7 +29,81 @@ manager's terminal menu when you need to view your saved link.
 
 ## Nginx requirements
 
-The manager parses the include tree rather than doing regex substitutions.
+These are **v2.0.0 candidate** instructions. Published v1.3.6 requires an
+existing SNI router. The AUTO and LITE menus still pin that release.
+
+Fresh Install selects the route from the active Nginx configuration. On clean
+Ubuntu it checks 80/443 and existing Nginx files before offering the distribution
+package with the other missing commands. When Nginx is absent, the Ubuntu
+default site could expose existing files under `/var/www/html`. A nonempty
+directory (including dotfiles and links) stops the offer before APT. TWPM only
+checks for entries and leaves them in place. Review the contents and configure
+Nginx yourself if that site needs to stay. An existing Nginx site does not
+trigger this package check. Only the menu offers installation or
+starting a stopped ordinary service. CLI users run the displayed APT command
+themselves. TWPM keeps the package on failure or Uninstall. It leaves APT
+sources, firewall policy, nginx.conf and the Ubuntu default site alone.
+
+### Direct HTTPS
+
+An ordinary HTTP configuration needs no stream module, PROXY protocol or 7444.
+TCP/443 may be free or served by this Nginx. TWPM uses the last active
+standard HTTP wildcard with an existing directory for new files. It creates
+no include directory and leaves existing TWPM files at their original paths.
+Ubuntu normally uses `sites-enabled/zz-telemt-web-manager.conf`
+and `sites-enabled/zz-telemt-web-manager-acme.conf`. With only `conf.d/*.conf`
+the standard filenames below apply. The existing explicit or first implicit
+default must retain precedence. TWPM checks each new file in its actual
+include order, ACME on 80 and HTTPS on 443. A retained ACME file in `conf.d`
+stays there when `sites-enabled` becomes available. On reinstall,
+`www.example.org.conf` in that directory precedes the new HTTPS file and
+can remain the implicit default. A later `zzz-other.conf` would lose that
+position. If the new include would take precedence,
+review the existing site's default_server setting before retrying.
+Use a free hostname with one A record for the public IPv4 of the VPS.
+Only Fresh Install checks DNS. In 2.0, AAAA is optional. Every returned IPv6
+must be global unicast, assigned to a usable interface on this VPS and
+available for a local socket bind. An address in the same subnet alone
+does not qualify. Check the provider assignment, `ip -6 addr` and DNS if
+these differ. TWPM never assigns addresses or changes DNS or firewall rules.
+Allow TCP/80 and TCP/443 for every published family.
+
+When AAAA is present, the direct HTTPS site also listens on `[::]:443`
+and the HTTP-01 site on `[::]:80`. The first or explicit default is
+preserved independently per family and port. Nginx still connects to
+Telemt and the cover origin on IPv4 loopback. Existing installations keep
+their exact templates. DNS changes do not migrate a running installation.
+Foreign listeners, ambiguous name matching, and broken SNI integration require
+manual review. A server name is checked if any of its listeners uses 80 or
+443, including `*:80` and `*:443 ssl`. A server without a listen directive
+uses 80. A wildcard on a separate local port such as 8080 is unrelated.
+The installer never stops a conflicting service.
+
+Nginx terminates TLS and HTTP/2 on 443. Fresh Install tests the per-server
+`http2 on` directive in a temporary configuration. On Ubuntu 26.04 with Nginx
+1.28.3 the neighbor and unknown name keep their original ALPN. Ubuntu 24.04
+with Nginx 1.24.0 needs `listen 443 ssl http2`. On that shared address a client
+offering `h2,http/1.1` can also negotiate h2 with an HTTP/1.1 neighbor or
+unknown name until TWPM is removed. Site responses and files stay unchanged.
+Check and Update verify the installed template and manifest hash even after
+a package upgrade. Neither command rewrites the HTTP/2 setting.
+
+Nginx replaces X-Forwarded-For with the
+original socket peer (`$realip_remote_addr`) even under inherited RealIP trust.
+The same keepalive backend, secret URL log suppression and private site origin
+apply. Local and public HTTPS must return the owned index bytes, since during
+reload a default site with a valid wildcard certificate could also return 200.
+New issuance always uses the manager's HTTP-01 webroot on 80. The exact vhost
+and its manifest digest identify the installed route. A missing or changed
+file never triggers conversion. Uninstall removes the owned WEB vhost, leaves
+7444 alone and preserves the validated certificate, challenge vhost, webroot
+and hook by default.
+
+### SNI routing
+
+The manager parses the include tree. New installations require both active
+extension points described below. A router requiring edits to a shared file
+is supported only for verification and maintenance of historical deployments.
 Recognized stream example:
 
 ```nginx
@@ -85,7 +159,7 @@ and Upgrade headers allow reuse. The cache holds up to 32 idle connections per
 worker; it is not a client/concurrency limit. TLS, PROXY protocol, routing,
 timeouts, buffering and logging contracts are unchanged.
 
-Exactly three WEB vhost byte templates are recognized: the historical direct
+Three stream-mode WEB vhost byte templates are recognized, the historical direct
 `proxy_pass http://127.0.0.1:18080`, the cached backend, and the cached backend
 with the original site server. Each must still match its manifest `nginx_sha256`;
 manual edits are not adopted. All work with
@@ -130,12 +204,14 @@ absent independently of the format; Certbot/ACME ownership rules are unchanged.
 
 Regex/wildcard SNI maps, nested dynamic routing, multiple routers, unknown listen
 flags/addresses, a custom `nginx -c` path or any `nginx -p` prefix, occupied
-private ports and direct HTTPS without a stream router are not automatically
+private ports and partial stream integration are not automatically
 configured. The standard explicit `-c /etc/nginx/nginx.conf` launch is supported,
 as is the default launch without `-c`; the master process, compile-time config
 path and port 443 ownership must still match. Unknown setups are not converted
-into this example. Existing `[::]:443` is preserved; IPv6 Telemt egress and a new
-WEB-domain AAAA record are not enabled automatically.
+into this example. A domain with AAAA requires an existing `[::]:443`
+on the same SNI router. The owned vhost records that requirement under
+its manifest digest. The loopback PROXY listener stays on 7444.
+Telemt egress remains IPv4. TWPM leaves the router's sockets unchanged.
 
 The frontend trusts PROXY only from loopback, sends one canonical X-Forwarded-For
 over HTTP/1.1, disables buffering/retries and uses 90-second timeouts. Public HTTP/2
@@ -184,7 +260,7 @@ contacts. Certbot runs noninteractively and validates the selected account.
 If a default `cli.ini` enables staging or dry-run, TWPM stops before issuance
 and names the file. Those Certbot options can override the production server.
 
-Free port 80 uses standalone HTTP-01 without stopping Nginx. If the port belongs
+In SNI mode a free port 80 uses standalone HTTP-01 without stopping Nginx. If the port belongs
 to the same verified Nginx master/workers, webroot checks supported TCP/80
 listeners and exact, non-conflicting server names. Wildcard/regex/dynamic names,
 ambiguous sockets and duplicate names are refused. Foreign server bodies
@@ -194,19 +270,27 @@ executing another server's body. This includes the HTTP/80 output of
 3X-UI `setup_acme_http()` at `994414f54322712ba30fc03af21bee0a2c2c4f5f`.
 The complete configuration still must pass real `nginx -t`, reload and the
 HTTP-01 token probe; accepting a plan does not certify foreign body syntax.
-Telemt keeps its own `/var/lib/telemt-web-manager-acme` webroot, marker and exact
-`telemt-web-manager-acme.conf`; it never modifies the external `/var/www/acme`.
+TWPM uses its own `/var/lib/telemt-web-manager-acme` webroot. The marker
+contains the hostname on the first line. Dual-stack webroots have a second
+line, `ipv6`, to detect a replaced ACME template even after Uninstall
+removes the deployment manifest. IPv4 markers stay unchanged. For SNI installations with or without AAAA, new HTTP-01 sites use
+the last available standard HTTP include. A server without `listen` counts
+as an IPv4 port 80 site. TWPM refuses a placement that would change the
+implicit default before writing the file. Retained sites stay in place. A saved IPv4-only webroot
+cannot validate a new AAAA. Review the renewal configuration before retrying.
+TWPM leaves the external `/var/www/acme` untouched.
 Port-80 runtime/config disagreement also causes refusal, preventing pending
 Nginx configuration from invalidating a standalone renewal strategy.
 
 After backup, a separate managed vhost serves `/.well-known/acme-challenge/`
 from a root-owned webroot; other requests get 404. `nginx -t` and reload precede
-a local challenge-file probe. Because reload is asynchronous, the probe tries up
+a local challenge-file probe on 127.0.0.1 and, for dual stack, ::1.
+Because reload is asynchronous, the probe tries up
 to ten times, with a 2-second request timeout and 0.5 seconds between failures
-(a normal reload needs one or two tries; at most 24.5 seconds of requests and
-pauses if Nginx does not answer at all, plus execution overhead). Each try
-requires the exact token through the requested domain's Host on local HTTP/80;
-exhaustion refuses issuance with the ACME-specific error.
+(at most 24.5 seconds for one family or 44.5 seconds for two, plus
+execution overhead). Each try requires the exact token through the
+requested domain's Host on local HTTP/80 for each configured family.
+Probe exhaustion refuses issuance with the ACME-specific error.
 Certbot runs `certonly --webroot --webroot-path` and records renewal settings.
 TWPM then checks the certificate and renewal contracts. On failure or signal,
 the ACME transaction restores tracked files, validates and reloads the previous
@@ -278,7 +362,7 @@ Recovery is deliberately a root administrator decision:
    and the original manager backup/ACME plan. Do not alter an unrelated lineage.
 3. If the original manager contract is proven, restore its exact ACME vhost from
    the reviewed plan, its root-owned webroot/challenge directories and domain
-   marker. The rendered vhost must equal `render_acme(DOMAIN, ACME_ROOT)`, with
+   marker. The vhost must match the corresponding `render_acme` template with
    exactly one HTTP include. A backup snapshot taken before creation might not
    contain the new file; the ACME plan records its desired content.
 4. Run `nginx -t`, reload and verify local and external HTTP-01 challenge serving.
@@ -316,6 +400,10 @@ Generated TOML/unit remain unchanged in 0.2.0: explicit inline control `true`,
 tracked mode, default POST carrier and AF_NETLINK are retained. The additional
 exact manager-owned systemd drop-in and root recovery unit implement the start gate.
 
+Repair keeps the TOML backup as root:root 0600. A copy with the live
+Telemt group outside managed paths would block the Uninstall ownership scan.
+Earlier backups are unchanged and require administrator review on conflict.
+
 Fresh Install and Uninstall backups remain under
 `/root/telemt-backups/TIMESTAMP.RANDOM/`, 0700. `files.tsv`, `nginx-plan.json` and
 `nginx-snapshot/` record prior files and Nginx bytes. They may contain secrets.
@@ -338,7 +426,7 @@ never traversed. Account deletion uses neither force nor recursive-home options;
 private-group removal handles userdel already having removed it. Stop, identity,
 mount or cleanup failures emit CRITICAL and retain the backup evidence for manual
 recovery. Successfully issued certificates and committed manager ACME webroot,
-marker and renewal vhost remain outside this cleanup. A clean retry reuses valid
+marker, renewal vhost and canonical deploy hook remain outside this cleanup. A clean retry reuses valid
 manager-owned webroot certificate state without unnecessary issuance.
 
 ## Universal Update (0.2.0)
@@ -800,9 +888,31 @@ bootstrap launches the menu after releasing its lock; noninteractive use or
 release/download fixtures and a fake menu, including a failure injected after
 directory exchange; no production paths or release operations are tested.
 
+### Switching from 1.x to 2.0
+
+Wait for the published 2.0 release. Close all manager sessions and take a
+private backup. Use item 6 of the installed 1.x manager and confirm
+`UNINSTALL`. Resolve any recovery errors before proceeding. Keeping an owned
+certificate for the same domain can avoid another issuance when renewal is
+compatible. A standalone lineage needs port 80 free and an SNI router.
+Direct HTTPS requires TWPM webroot renewal. For a switch from standalone,
+plan a new issuance and use the explicit owned-certificate deletion option
+during 1.x Uninstall only if you intend to discard the old certificate.
+
+Verify the installed pair against the matching official release, and check
+that the two regular root-owned launchers only execute that pair. Inspect
+`/opt/telemt-web-manager` for unexpected content. Stop on any mismatch.
+Remove only the verified `telemt-web-manager.sh` and `lib/safety.py` there,
+the empty program directories and both verified launchers
+`/usr/local/bin/telegram-web-proxy-manager` and `/usr/local/bin/telemt-web-manager`.
+Review any Python cache separately. Leave state, certificates and backups
+alone. After publication run the official installer directly with
+`--version v2.0.0`, then choose item 1. DATA, the secret and the old link
+do not transfer. The installer refuses in-place major changes in both directions.
+
 ### Prepare Release
 
-The final 1.x source pair uses `1.3.6` for both version fields. Keep
+The frozen 1.x pair uses `1.3.6`. The current candidate uses `2.0.0`. Keep
 `SCRIPT_VERSION` and `UPDATE_MANAGER_VERSION` synchronized. The menu displays
 `SCRIPT_VERSION`. Future development sources may use matching `(dev)` fields.
 The offline Builder reads both program files from one exact Git commit and
@@ -880,14 +990,15 @@ apt-get update && apt-get install -y --no-install-recommends conntrack
 
 Root, Bash 5+, active systemd, supported Ubuntu 24.04/26.04 and x86_64/aarch64 must
 be proven before an apt offer. Existing systemctl/systemd-path/journalctl and
-existing Nginx/topology are environment requirements, not auto-install targets.
-No Nginx, init system, Xray/SOCKS/WARP, repositories or firewall are provisioned.
+a supported OS remain prerequisites. Only Install offers a missing Nginx.
+No init system, Xray/SOCKS/WARP, repositories or firewall are provisioned.
 Show current WEB link checks only python3, flock and stat; with those present it
 retains its no-service/no-certificate-health path. If one is missing, any package
 offer additionally requires the immutable platform validation.
 
 | Commands | Fixed Ubuntu package |
 | --- | --- |
+| nginx (Install only) | nginx with `--no-remove` |
 | curl / tar / openssl / jq / python3 / certbot | corresponding same-name package |
 | dig | dnsutils |
 | flock, unshare, setpriv, mount | util-linux |
@@ -952,6 +1063,9 @@ Russian main menu:
 0. Выход
 ```
 
+The bilingual VPS PREMIUM MANAGER link appears only under this menu.
+Displaying the block makes no network request.
+
 Menu invocation requires terminal stdin/stdout. Invalid input, EOF and Ctrl+C do
 not start an operation. There is no operation loop: completion returns control
 to the caller, including a 3X-UI menu. Explicit CLI flags keep English output,
@@ -983,10 +1097,12 @@ only then is certificate deletion offered with default N. `--delete-certificate`
 requires both uninstall and explicit confirmation. This removes Telemt, not the
 manager, and does not adopt or replace manual/unmanaged installations.
 
-Ownership validation is separate from the normal installation health loader.
+A failed or unreadable Nginx plan or an unknown mode stops both entry points
+before confirmation, backup or service stop. Ownership validation is separate
+from the normal installation health loader.
 The complete schema-1 manifest, exact generated base unit with only the approved
 manager update gate/drop-in where installed, exact WEB
-vhost/map/upstream, managed configuration/link, safe exclusive roots and exact
+vhost and any required SNI map/upstream, managed configuration/link, safe exclusive roots and exact
 private UID/GID are required. Unknown schema, links/hardlinks, mounted managed
 roots, changed entries, shared account ownership or supplementary groups refuse
 before destructive mutation. A stopped/failed Telemt service or near-expiry
@@ -1009,9 +1125,17 @@ Nginx source hashes/include set
 are rechecked, exact WEB integration removed atomically, tested and reloaded.
 Only then are managed files removed with no-follow identity checks, systemd
 reloaded, and the account/private group removed. Final absence checks cover the
-binary/unit/config/data/manifest/link/account, private 18080/7444 listeners, WEB
-integration and Telemt-owned firewall names. Manager program/launcher and backups
-are retained.
+binary/unit/config/data/manifest/link/account, private 18080 (also 7444 for
+SNI), WEB integration and Telemt-owned firewall names. The manager, launchers
+and backups remain.
+
+In direct mode both final verification and optional certificate cleanup check
+that the HTTPS file is absent from both standard locations and the active
+configuration no longer contains the TWPM route. The mode must still match.
+A TLS site added later may become the implicit default after removal. Fresh
+Install still refuses to replace that default on a subsequent install. The
+administrator can explicitly designate the existing default before retrying.
+The renewal and sharing checks still apply to certificate cleanup.
 
 DATA is the validated `/var/lib/telemt` mutable boundary. Unknown ordinary files
 and directories anywhere beneath it are accepted without name/count allowlists;
@@ -1055,9 +1179,14 @@ interface, then uses `certbot delete --non-interactive --cert-name DOMAIN`.
 No recursive Certbot directory removal is used. Only after confirmed lineage
 absence can unused exact manager ACME assets and certificate ownership state be
 removed. In-use/changed challenge state is refused. The exact canonical deploy
-hook is removed only with the last supported manager-owned lineage. Explicit
-references to its hook/webroot/lineage from another renewal or Nginx source
-refuse certificate cleanup before Certbot deletion. Nginx is tested
+hook is removed only with the last supported manager-owned lineage.
+Before calling Certbot, TWPM compares paths and symlink targets in the active
+Nginx configuration and other renewal files. A reference into the certificate's
+`live` or `archive` directory, reuse of the webroot outside the verified ACME
+site, a shared hook or an indeterminate certificate path stops only cleanup.
+The certificate, key and renewal remain available. A separate lineage such
+as `proxy.example.com.net` does not share `proxy.example.com` by name.
+Review any other services yourself before requesting deletion. Nginx is tested
 before/after removal; a failed activation restores the previous ACME vhost.
 Failure reports “Telemt uninstall succeeded. Certificate cleanup failed or
 requires manual review” and retains backup evidence; Telemt is not resurrected.
@@ -1076,7 +1205,7 @@ requires manual review” and retains backup evidence; Telemt is not resurrected
 `/var/lib/telemt-web-manager/certificate.json` и затем пустой каталог
 `/var/lib/telemt-web-manager`. Для webroot также удаляются
 `/var/lib/telemt-web-manager-acme` с маркером и пустым каталогом challenges,
-`/etc/nginx/conf.d/telemt-web-manager-acme.conf` и старая линия сертификата вместе с закрытым ключом:
+`/etc/nginx/conf.d/telemt-web-manager-acme.conf` (или `/etc/nginx/sites-enabled/zz-telemt-web-manager-acme.conf`) и старая линия сертификата вместе с закрытым ключом:
 `/etc/letsencrypt/live/OLD_DOMAIN`, `/etc/letsencrypt/archive/OLD_DOMAIN`,
 `/etc/letsencrypt/renewal/OLD_DOMAIN.conf`. OLD_DOMAIN означает прежний домен.
 Для standalone эти три объекта сертификата сохраняются и могут продлеваться
@@ -1086,8 +1215,10 @@ Certbot. Backups, учётные записи Certbot и чужие сертиф
 
 Все команды блока выполнять **на сервере от root**, в отдельном Bash-подоболочном
 процессе, как показано. Проверки используют сохранённую запись, точный hook и
-существующий план очистки менеджера. `certificate-cleanup-plan` ничего не удаляет
-и отказывает при совместном использовании файлов. Для webroot только
+существующий план очистки менеджера. `certificate-cleanup-plan` ничего не удаляет.
+При общей ссылке на сертификат, ключ, webroot или hook проверьте настройки
+соседнего сайта и продления. До устранения зависимости сохраните прежнюю
+линию и не продолжайте очистку. Для webroot только
 [Certbot delete](https://eff-certbot.readthedocs.io/en/stable/using.html#deleting-certificates)
 удаляет старую линию; вручную удалять live/archive/renewal нельзя.
 
@@ -1146,7 +1277,8 @@ upstream = "http://127.0.0.1:18081"
 
 Для новой установки это первоначальный порт. Если он уже занят (например,
 Xray), менеджер выбирает первый свободный loopback-порт из диапазона
-`18081-18090`. Он фиксируется в TOML и точной конфигурации Nginx.
+`18081-18090`. Учитываются и открытые сокеты, и порты в активных файлах
+Nginx, даже когда служба остановлена. Выбранный порт фиксируется в TOML и точной конфигурации Nginx.
 Check, Repair, Universal Update и Uninstall не выбирают порт заново.
 Существующие установки на `18081` сохраняют прежний контракт.
 Чужие службы не останавливаются; отсутствие свободного порта вызывает

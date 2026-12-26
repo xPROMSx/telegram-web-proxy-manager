@@ -43,4 +43,20 @@ def convert(config,data,nginx,state,site,form='direct'):
     if current: shutil.rmtree(site)  # Only this just-verified private fixture tree.
 
 
-if __name__=='__main__': convert(*sys.argv[1:])
+def add_extensions(nginx):
+    """Expose current extension points on an isolated historical Fresh fixture."""
+    nginx=Path(nginx)
+    stream=next(path for path in (nginx/'stream.conf',nginx/'stream-enabled/stream.conf',
+                                  nginx/'twm-stream.conf') if path.exists())
+    text=stream.read_text()
+    if 'stream-sni.d/' in text: return
+    for name in ('stream-sni.d','stream-upstreams.d'):
+        (nginx/name).mkdir()
+        (nginx/name).chmod(0o755)
+    stream.write_text(text.replace('}', '    include stream-sni.d/*.conf;\n}',1)
+                      +'\ninclude stream-upstreams.d/*.conf;\n')
+
+
+if __name__=='__main__':
+    if len(sys.argv)==2: add_extensions(sys.argv[1])
+    else: convert(*sys.argv[1:])

@@ -31,6 +31,7 @@ DOMAIN=proxy.example.com PUBLIC_IP=203.0.113.10
 mkdir "$TMP"
 cp -r --preserve=mode "${1:-$ROOT/tests/fixtures/nginx}" "$NGINX_ROOT"
 mkdir -p "$NGINX_ROOT/conf.d"
+python3 tests/legacy_site_fixture.py "$NGINX_ROOT"
 stream_file="$NGINX_ROOT/stream.conf"
 if [[ -f $NGINX_ROOT/stream-enabled/stream.conf ]]; then stream_file="$NGINX_ROOT/stream-enabled/stream.conf"; fi
 systemctl() {
@@ -195,7 +196,7 @@ if [[ -n ${FIXTURE_HTTPS:-} ]]; then
         else [[ $(wc -c <"$SANDBOX/https-checks") -ge 3 && -e $SANDBOX/retry-pauses ]]; fi
     else
         [[ $result != 0 && ! -e $BIN && ! -e $DATA && ! -e $CONFIG_DIR && ! -e $UNIT &&
-           ! -e $STATE/manifest.json && ! -e $STATE/web-link.txt && ! -e $RENEW_HOOK ]]
+           ! -e $STATE/manifest.json && ! -e $STATE/web-link.txt && -x $RENEW_HOOK ]]
         [[ ! -e $FIXTURE_ACCOUNTS/passwd && ! -e $FIXTURE_ACCOUNTS/group ]]
         cmp -s "$SANDBOX/before-https-nginx" <(find "$NGINX_ROOT" -type f -exec sha256sum {} + | sort)
         grep -q 'Telegram HTTPS route did not become ready after Nginx reload' "$SANDBOX/https.log"
@@ -228,6 +229,7 @@ if [[ -n ${FIXTURE_FAILURE:-} ]]; then
     ensure_certificate() {
         certificate_stage
         official_ensure_certificate
+        generate_renewal_hook >"$SANDBOX/expected-hook"
         find "$NGINX_ROOT" -type f -exec sha256sum {} + | sort >"$SANDBOX/post-acme-nginx"
         find "$CERT_ROOT" "$ACME_ROOT" -type f -exec sha256sum {} + | sort >"$SANDBOX/post-acme-assets"
     }
@@ -294,12 +296,13 @@ if [[ -n ${FIXTURE_FAILURE:-} ]]; then
             printf 'ok - %s refused before issuance; no preexisting state adopted/deleted\n' "$FIXTURE_FAILURE"
             exit 0;;
     esac
-    [[ -f $ACME_ROOT/.telemt-web-manager && -f $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf ]]
+    [[ -f $ACME_ROOT/.telemt-web-manager && -f $NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf ]]
     [[ $(cat "$SANDBOX/issuance-count") == issued ]]
-    cmp -s "$SANDBOX/post-acme-assets" <(find "$CERT_ROOT" "$ACME_ROOT" -type f -exec sha256sum {} + | sort)
+    cmp -s "$SANDBOX/expected-hook" "$RENEW_HOOK"
+    cmp -s "$SANDBOX/post-acme-assets" <(find "$CERT_ROOT" "$ACME_ROOT" -type f ! -path "$RENEW_HOOK" -exec sha256sum {} + | sort)
     case $FIXTURE_FAILURE in
         late|after-user|directories)
-            [[ ! -e $BIN && ! -e $CONFIG_DIR && ! -e $DATA && ! -e $STATE/manifest.json && ! -e $STATE/web-link.txt && ! -e $UNIT && ! -e $RENEW_HOOK ]]
+            [[ ! -e $BIN && ! -e $CONFIG_DIR && ! -e $DATA && ! -e $STATE/manifest.json && ! -e $STATE/web-link.txt && ! -e $UNIT && -x $RENEW_HOOK ]]
             helper certificate-only-state "$STATE"
             [[ ! -e $FIXTURE_ACCOUNTS/passwd && ! -e $FIXTURE_ACCOUNTS/group ]]
             [[ ! -e $SANDBOX/service-enabled && ! -e $SANDBOX/service-running && ! -e $NGINX_ROOT/conf.d/telemt-web-manager.conf ]]

@@ -35,6 +35,7 @@ assert_rejected() {
 }
 certificate_health_contract
 printf 'ok - standalone free port 80 and exact generated hook accepted\n'
+NGINX_MODE=direct assert_rejected 'direct HTTPS with incompatible standalone renewal' certificate_renewal_contract
 for fixture_sockets in 'LISTEN 0 128 127.0.0.1:80 0.0.0.0:*' 'LISTEN 0 128 0.0.0.0:80 0.0.0.0:*' \
     'LISTEN 0 128 [::]:80 [::]:*' 'LISTEN 0 128 [::1]:80 [::]:*'; do
     assert_rejected "standalone listener $fixture_sockets" certificate_renewal_contract
@@ -53,7 +54,9 @@ cp -r tests/fixtures/nginx-3x-ui "$NGINX_ROOT"
 mkdir -p "$NGINX_ROOT/conf.d" "$ACME_ROOT/.well-known/acme-challenge"
 printf '%s\n' "$DOMAIN" >"$ACME_ROOT/.telemt-web-manager"
 helper acme-plan "$NGINX_ROOT" "$DOMAIN" "$TMP/acme-plan.json" "$ACME_ROOT"
-jq -rj '.edits[0].content' "$TMP/acme-plan.json" >"$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf"
+acme_site=$(jq -er '.edits[0].path' "$TMP/acme-plan.json")
+[[ $acme_site == "$NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf" ]]
+jq -rj '.edits[0].content' "$TMP/acme-plan.json" >"$acme_site"
 printf '[renewalparams]\nauthenticator = webroot\nwebroot_path = %s,\n' "$ACME_ROOT" >"$CERT_ROOT/renewal/$DOMAIN.conf"
 jq --arg acme "$ACME_ROOT" '.acme_webroot=$acme' "$STATE/manifest.json" >"$TMP/manifest"
 cp "$TMP/manifest" "$STATE/manifest.json"
@@ -129,6 +132,9 @@ grep -q 'Check result: OK' "$sandbox/check.log"
 CONFIG="$sandbox/telemt.toml" UNIT="$sandbox/telemt.service" BACKUP="$sandbox/backup"
 DATA="$sandbox/data" SITE_PORT=18081 PUBLIC_IP=192.0.2.1
 generate_config "$(openssl rand -hex 16)" >"$CONFIG"
+# Model the real root:telemt TOML. Retained copies cannot share the group
+# that Uninstall checks for foreign files before removing the account.
+chown 0:424242 "$CONFIG"; chmod 0640 "$CONFIG"
 printf 'fixture unit\n' >"$UNIT"; mkdir "$BACKUP"
 backup_begin() { return 0; }
 backup_nginx_context() { return 0; }
@@ -142,6 +148,9 @@ for action in update_manager repair_manager; do
     grep -q '^Standalone Certbot renewal requires free TCP port 80' "$sandbox/action.log"
 done
 [[ -f $sandbox/delegated && -f $sandbox/restarted ]]
+cmp "$CONFIG" "$BACKUP/config.toml"
+[[ $(stat -c '%u:%g:%a' "$CONFIG") == 0:424242:640 ]]
+[[ $(stat -c '%u:%g:%a' "$BACKUP/config.toml") == 0:0:600 ]] || die 'Repair backup retains the managed group or unsafe mode'
 printf 'ok - Check, Update and Repair continue after standalone port-80 warnings\n'
 openssl req -x509 -key "$CERT_ROOT/live/$DOMAIN/privkey.pem" -days 1 -subj "/CN=$DOMAIN" \
     -addext "subjectAltName=DNS:$DOMAIN" -out "$CERT_ROOT/live/$DOMAIN/fullchain.pem" >/dev/null 2>&1

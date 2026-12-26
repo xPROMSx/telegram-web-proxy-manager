@@ -45,6 +45,43 @@ class IncludeTests(unittest.TestCase):
             path = self.root / name
             path.write_text(path.read_text().replace('/etc/nginx', str(self.root)))
 
+    def test_sni_acme_preserves_first_http_site(self):
+        webroot = '/var/lib/telemt-web-manager-acme'
+        def plan(ipv6=False):
+            s.acme_plan(self.root, self.host, self.output, webroot, ipv6=ipv6)
+            return json.loads(self.output.read_text())
+        sites = self.root / 'sites-enabled'
+        before = self.snapshot()
+        edit = plan()['edits'][0]
+        self.assertEqual(Path(edit['path']), sites / 'zz-telemt-web-manager-acme.conf')
+        self.assertEqual(self.snapshot(), before)
+        # A retained legacy file stays in conf.d even with a later include.
+        legacy = self.root / 'conf.d/telemt-web-manager-acme.conf'
+        legacy.write_text(edit['content'])
+        saved = self.snapshot()
+        self.assertEqual(plan()['edits'], [])
+        self.assertEqual(self.snapshot(), saved)
+
+    def test_sni_implicit_listen_default(self):
+        sites = self.root / 'sites-enabled'
+        for path in sites.iterdir():
+            if path.is_file(): path.unlink()
+        for ipv6 in (True, False):
+            for listen in ('', 'listen 80;'):
+                with self.subTest(ipv6=ipv6, listen=listen):
+                    late = sites / 'zzz-other.conf'
+                    late.write_text(f'server {{ {listen} server_name other.example.com; }}')
+                    before = self.snapshot()
+                    args = (self.root, self.host, self.output, '/var/lib/telemt-web-manager-acme')
+                    with self.assertRaisesRegex(ValueError, 'default_server'):
+                        s.acme_plan(*args, ipv6=ipv6)
+                    self.assertEqual(self.snapshot(), before)
+                    early = sites / 'early.conf'
+                    late.rename(early)
+                    s.acme_plan(*args, ipv6=ipv6)
+                    self.assertEqual(len(json.loads(self.output.read_text())['edits']), 1)
+                    early.unlink()
+
     def test_pr99_http_origin_install_check_uninstall_preserves_neighbor(self):
         stream = self.root / 'stream-enabled/stream.conf'
         self.assertIn('server 127.0.0.1:8443 max_fails=0;', stream.read_text())
@@ -75,6 +112,14 @@ class IncludeTests(unittest.TestCase):
         self.apply(self.plan(uninstall=True))
         self.assertEqual(self.snapshot(), before)
 
+    def test_sni_only_collision_is_an_occupied_domain(self):
+        self.lite_profile('reality')
+        stream = self.root/'xray-auto-lite-stream.inc'
+        stream.write_text(stream.read_text().replace('reality.example.com',self.host))
+        before = self.snapshot()
+        with self.assertRaises(s.NginxDomainInUse): self.plan()
+        self.assertEqual(before,self.snapshot())
+
     def test_lite_reality_and_xhttp_profiles_install_check_uninstall(self):
         for profile in ('reality', 'xhttp', 'both'):
             with self.subTest(profile=profile):
@@ -87,6 +132,31 @@ class IncludeTests(unittest.TestCase):
                 self.assertEqual(self.plan()['edits'], [])
                 self.apply(self.plan(uninstall=True))
                 self.assertEqual(self.snapshot(), before)
+
+    def test_dual_stack_router_is_required_and_never_rewritten(self):
+        for profile in ('auto','both'):
+            with self.subTest(profile=profile):
+                if profile == 'auto':
+                    router=self.root/'stream-enabled/stream.conf'
+                else:
+                    self.lite_profile(profile)
+                    router=self.root/'xray-auto-lite-stream.inc'
+                v4=router.read_text().replace('listen [::]:443;', '')
+                router.write_text(v4)
+                def install():
+                    s.nginx_plan(self.root,self.host,self.output,site_digest='a'*64,ipv6=True)
+                with self.assertRaisesRegex(ValueError,'SNI'): install()
+                dual=v4.replace(' 443;', ' 443; listen [::]:443;', 1)
+                router.write_text(dual)
+                before=self.snapshot()
+                install()
+                self.apply(json.loads(self.output.read_text()))
+                self.assertEqual(self.plan()['edits'],[])
+                router.write_text(v4)
+                with self.assertRaisesRegex(ValueError,'SNI'): self.plan()
+                router.write_text(dual)
+                self.apply(self.plan(uninstall=True))
+                self.assertEqual(self.snapshot(),before)
 
     def test_lite_profiles_accept_packaged_localhost_acme_vhost(self):
         for profile in ('reality', 'xhttp', 'both'):
@@ -104,7 +174,7 @@ class IncludeTests(unittest.TestCase):
                 self.apply(self.plan())
                 self.assertEqual(self.plan()['edits'], [])
                 self.apply(self.plan(uninstall=True))
-                (self.root / 'conf.d/telemt-web-manager-acme.conf').unlink()
+                (self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf').unlink()
                 self.assertEqual(self.snapshot(), before)
 
     def test_localhost_exception_does_not_accept_wildcards_or_regex(self):

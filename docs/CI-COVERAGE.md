@@ -371,7 +371,7 @@ live ACME renewal or VPS systemd/TLS acceptance.
 with isolated command files, a mocked immutable platform and a mocked apt-get.
 It covers single confirmation, Y/y, decline/default, CLI even on TTY, redirected
 output, fixed package deduplication, mandatory executable recheck, apt update and
-install failures, unavailable apt, Nginx prerequisite refusal, Uninstall extras and
+install failures, unavailable apt, Nginx package consent, Uninstall extras and
 post-install conntrack systemd PATH refusal. Platform/action PID equality proves
 continuation without a manager restart; no CI package set is changed by these tests.
 
@@ -529,6 +529,60 @@ interruption. Current-brand/version assertions run alongside the existing SemVer
 no-candidate-execution and recovery-barrier bootstrap tests. Persistent legacy
 paths and markers remain compatibility ABI; the GitHub repository is renamed manually.
 
+## TWPM 2.0 direct HTTPS candidate
+
+Both Ubuntu jobs run `test_nginx_direct.py` in the offline throwaway boot
+image before creating the guest. Real distribution Nginx, curl, local TLS
+trust, HTTP-01 token serving and occupied 7444 exercise the stock site, an
+implicit default and an explicit default. A local HTTP echo service verifies
+the forwarded socket peer with spoofed input. The test compares neighbor
+responses and source bytes and checks for a harmless path marker in logs.
+Both images serve HTTP-01 and trusted HTTPS on IPv4 and IPv6 loopback,
+check HTTP/2 and the forwarded peer, and compare the neighboring and
+unknown host responses before and after installation and removal. The
+offline systemd guest uses simulated DNS selection with dual-stack Direct
+HTTPS on 26.04 and IPv4 on 24.04 for Check, Repair, Update and Uninstall.
+These checks do not prove external IPv6 routing or public ACME issuance.
+Both images exercise writes, `nginx -t` and reload with only the `conf.d`
+directory present. A TLS client offers `h2,http/1.1` for the neighbor and
+unknown name before, during and after TWPM, with and without HTTP/2 on the
+neighbor. The test waits for the previous workers to exit after each reload
+before sampling ALPN, since both generations can accept connections during
+the handover. TWPM must negotiate h2. The shared-listener difference on Nginx
+1.24 is asserted explicitly in [the direct HTTPS contract](OPERATIONS.md#direct-https).
+PTY tests use the real Bash entry points with simulated APT, service actions,
+uninstall planner faults and port conflicts. Ordinary files, hidden files and
+links under the fixture webroot prevent all APT calls. No live package mirror
+or public CA participates in that simulation.
+
+After historical recovery and Fresh SNI checks, the boot guest removes the
+installation, restores its package configuration and uses a local webroot
+lineage fixture for direct Fresh Install, Check, Repair, equal-version Update
+and Uninstall with a real listener on 7444. The guest supplies consent for
+starting stopped Nginx with a configured 18081, verifies selection of 18082
+and adds a second local wildcard and a later implicit TLS site. Its TLS
+response must also serve unknown names after removal. On a server supporting
+`http2 on`, the guest simulates a package upgrade with the previous exact
+template. Check and Update ownership reject a stale manifest hash and accept
+the matching pair. A PTY checks the stored link in
+both modes without printing it. DNS and GitHub are offline fixtures.
+`update_transactions.py` covers both modes with real files, nonempty DATA,
+activation, rollback and crash recovery, simulated releases and services.
+`uninstall.sh` also verifies direct retry after failed HTTP-01 and HTTPS
+probes, and reinstallation without reissuance. It runs the real Bash
+`uninstall_final` with simulated services, late TLS sites, real local Certbot
+deletion and a separate similarly named lineage. The shared-resource cases
+assert zero deletions for live and archive paths, symlinks, a shared webroot,
+an indirect renewal hook and a variable certificate path. The split-directory
+case retains ACME in `conf.d` and reuses the certificate when `sites-enabled`
+appears. Both Ubuntu images also verify real TLS replies for the neighbor
+and an unknown name, with earlier and later implicit defaults and an explicit
+default. Faults during the first reload and
+after file removal exercise stopped DATA, rollback, menu reentry and retry.
+Fresh harnesses expose the two current extension points on private copies of
+historical routers. Parser and reverse-plan tests retain original inline cases.
+Public ACME, a real VPS and the Telegram client require separate level 2 acceptance.
+
 ## Stream include compatibility
 
 `test_nginx_includes.py` runs through existing unittest discovery: pinned PR #93
@@ -607,8 +661,10 @@ remain required. No workflow, matrix, framework or dependency is added.
 `test_public_ip.py` exercises mixed/uppercase domain input through the real prompt
 and CLI; the helper domain validator still refuses uppercase. New classes in
 `test_safety.py` cover CNAME chains in both dig answers, one matching IPv4,
-distinct missing/multiple/mismatching IPv4 and AAAA refusals, and exactly two
-DNS queries. DNS transport is mocked. Nginx remnant tests retain refusal and
+distinct missing/multiple/mismatching IPv4 errors, usable global AAAA,
+mixed/foreign AAAA, unavailable binds and exactly two DNS queries.
+DNS, interface inventory and socket binding are simulated. AUTO and LITE
+fixtures test both compatible and missing IPv6 SNI listeners. Nginx remnant tests retain refusal and
 byte-identical fixtures while checking fixed bilingual reasons without secrets.
 Helper reasons remain hidden by the baseline CLI handler until the separate
 helper-refusal change is integrated; direct exception assertions prove the reasons.

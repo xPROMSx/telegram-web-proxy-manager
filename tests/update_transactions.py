@@ -177,7 +177,7 @@ class Transactions(unittest.TestCase):
             self.assertEqual(s.UpdateReceipt.read(f.layout.backup(journal['transaction_id'])/'old-receipt.json'),f.old)
             self.assertFalse((f.layout.backup(journal['transaction_id'])/'rehearsal').exists())
 
-    def managed_host(self, includes=False, legacy_http=False, origin=False):
+    def managed_host(self, includes=False, legacy_http=False, origin=False, direct=False, server_http2=False):
         run=s.update_run; f=self.fixture()
         f.commands.stop()
         f.commands=patch.object(s,'update_run',side_effect=lambda args,**kw:
@@ -186,6 +186,8 @@ class Transactions(unittest.TestCase):
         host='proxy.example.com'; nginx=f.layout.path('/etc/nginx')
         shutil.copytree(ROOT/('tests/fixtures/nginx-3x-includes' if includes else 'tests/fixtures/nginx'),nginx)
         (nginx/'conf.d').mkdir(exist_ok=True)
+        if direct:
+            (nginx/'nginx.conf').write_text('events {} http { include conf.d/*.conf; }')
         if includes:
             for name in ('stream-sni.d','stream-upstreams.d','snippets/x-ui-auto-optional'):
                 (nginx/name).mkdir(parents=True, exist_ok=True)
@@ -227,24 +229,54 @@ class Transactions(unittest.TestCase):
                 'new-origin',str(ROOT/'telemt-web-manager.sh'),str(f.layout.data)])
             s.update_write(f.layout.config,raw,0o640)
             vhost=nginx/'conf.d/telemt-web-manager.conf'
-            s.update_write(vhost,s.render_vhost(host,site_digest=digest).encode(),0o644)
+            s.update_write(vhost,s.render_vhost(host,site_digest=digest,direct=direct,server_http2=server_http2).encode(),0o644)
             manifest=s.update_json(s.update_read(f.layout.state/'manifest.json'))
             manifest['nginx_sha256']=s.update_hash(vhost)['sha256']
             s.update_write_json(f.layout.state/'manifest.json',manifest)
         rotate(1); f.rotate=rotate
-        s.certificate_record_stage(f.layout.state/'certificate.json',host,cert,f.layout.path('/var/lib/telemt-web-manager-acme'),nginx)
+        webroot=f.layout.path('/var/lib/telemt-web-manager-acme')
+        if direct:
+            (webroot/'.well-known/acme-challenge').mkdir(parents=True)
+            (webroot/'.telemt-web-manager').write_text(host+'\n')
+            (nginx/'conf.d/telemt-web-manager-acme.conf').write_text(s.render_acme(host,webroot))
+            renewal=cert/'renewal'/(host+'.conf')
+            renewal.write_text(renewal.read_text().replace('standalone',f'webroot\nwebroot_path = {webroot},'))
+            manifest['acme_webroot']=str(webroot)
+            s.update_write_json(f.layout.state/'manifest.json',manifest)
+            s.nginx_plan(nginx,host,f.root/'nginx-plan',webroot,manifest=f.layout.state/'manifest.json')
+            self.assertFalse(json.loads((f.root/'nginx-plan').read_text())['edits'])
+        s.certificate_record_stage(f.layout.state/'certificate.json',host,cert,webroot,nginx)
         f.engine.immutable=lambda:s.UpdateEngine.immutable(f.engine)
         f.engine.external_contract=lambda:s.UpdateEngine.external_contract(f.engine)
         f.controls=f.engine.immutable(); f.engine.external_contract()
         return f
 
+    def test_origin_crash_after_receipt_restores_stopped_data_in_both_modes(self):
+        for direct in (False,True):
+            with self.subTest(direct=direct):
+                f=self.managed_host(includes=not direct,origin=True,direct=direct)
+                publish=f.engine.journal.publish
+                def crash():
+                    publish()
+                    if f.engine.journal.value['phase']=='CANDIDATE_ACTIVATED': os._exit(75)
+                pid=os.fork()
+                if pid==0:
+                    f.engine.journal.publish=crash
+                    try: f.engine.update()
+                    finally: os._exit(76)
+                _,status=os.waitpid(pid,0)
+                self.assertEqual(os.waitstatus_to_exitcode(status),75)
+                for _ in range(2):
+                    f.engine.recover()
+                    f.assert_old()
+
     def test_origin_site_survives_mocked_update_activation_and_rollback(self):
         # Real immutable/site/backup/state validation, simulated releases,
         # candidate execution, service transport and acceptance timers.
-        for includes in (False,True):
+        for includes,direct,server_http2 in ((False,False,False),(True,False,False),(False,True,False),(False,True,True)):
             for rollback in (False,True):
-                with self.subTest(includes=includes,rollback=rollback):
-                    f=self.managed_host(includes=includes,origin=True)
+                with self.subTest(includes=includes,direct=direct,server_http2=server_http2,rollback=rollback):
+                    f=self.managed_host(includes=includes,origin=True,direct=direct,server_http2=server_http2)
                     before=s.site_identity(f.layout.path(s.SITE_ROOT))
                     f.controller.fail_new=rollback
                     if rollback:

@@ -298,8 +298,9 @@ For occupied port 80, the manager verifies sockets belong to the active Nginx
 master or its workers, with matching executable, and parses the recognized stream
 and HTTP trees. Only exact names and recognized redirect-only port-80 servers
 are automated; unknown HTTP routing, wildcard/regex names, flags and conflicting
-FQDNs require manual review. The new ACME vhost is IPv4-only; existing IPv6 listeners
-are preserved, and WEB DNS AAAA remains refused.
+FQDNs require manual review. The 1.x ACME vhost is IPv4-only. The 2.0 candidate
+also serves HTTP-01 over IPv6 for [verified local AAAA records](OPERATIONS.md#direct-https).
+Existing router listeners remain unchanged.
 
 According to the official [Certbot webroot guide](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot),
 the authenticator writes challenge files below `.well-known/acme-challenge` and
@@ -418,6 +419,17 @@ Owner-tested commit `1b23cf92b1a1a6b69b7d47b3e47ac3bd28dfcc9d` uses local
 `/cover.css` for all covers and Service Status without weakening CSP. Visual
 covers, random changes and CSS delivery passed. The stylesheet is 6772 bytes,
 SHA256 `8bf41f327d642d6f5b63e2efa368335c18729e58a389357ff56175c0f860c4d4`.
+
+## TWPM 2.0 neighbor template review
+
+Read-only comparison against [AUTO v3.2.0](https://github.com/xPROMSx/3x-ui-auto-nginx/blob/616fbd65a39c7dda4fc861002c452e08b6d7f188/x-ui-latest.sh)
+and [LITE v1.1.2](https://github.com/xPROMSx/Xray-Auto-Lite/blob/9194270fc514074415368730513c1c4522cbfbf4/assets/lite/config.py)
+confirms the active SNI map include and stream upstream include in
+`nginx-3x-includes` and `nginx-lite`. The AUTO fixture also exercises Vision.
+The REALITY pair uses 8443 with max_fails=0 and backup 9443, while LITE XHTTP
+uses 7443. Tests relocate include roots and substitute example hostnames.
+Production recognizes directives without reading a neighbor version, database
+or file digest. The historical pins below remain independent test inputs.
 
 ## 3X-UI stream extension contract
 

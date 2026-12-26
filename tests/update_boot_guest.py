@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -105,6 +106,7 @@ WantedBy=multi-user.target
     s.update_write(cert_root/'renewal'/(HOST+'.conf'),renewal.encode(),0o644)
     s.update_write(cert_root/'renewal-hooks/deploy/telemt-web-manager',bash('generate_renewal_hook'),0o755)
     nginx=Path('/etc/nginx')
+    s.update_write(Path('/root/ubuntu-nginx.conf'),(nginx/'nginx.conf').read_bytes())
     s.update_write(nginx/'nginx.conf',b'load_module /usr/lib/nginx/modules/ngx_stream_module.so;\npid /run/nginx.pid;\nevents { worker_connections 1024; }\nstream { include twm-stream.conf; }\nhttp { include conf.d/*.conf; }\n',0o644)
     if 'VERSION_ID="26.04"' in Path('/etc/os-release').read_text():
         unit=Path('/lib/systemd/system/nginx.service')
@@ -254,10 +256,13 @@ def fresh_baseline_acceptance():
     s.update_run(['groupdel','telemt'],accepted=(0,6))
     s.update_run(['systemctl','daemon-reload'])
     s.update_run(['systemctl','restart','nginx'])
+    sys.path.insert(0,str(ROOT/'tests'))
+    from legacy_site_fixture import add_extensions
+    add_extensions(nginx)
+    s.update_run(['systemctl','reload','nginx'])
     source=ARTIFACTS/'fresh-x86_64/candidate'
     assert s.update_hash(source)['sha256']==s.BASELINE_HASHES['x86_64'][1]
-    code='''exec >/root/fresh-install-private.log 2>&1
-source "$1"
+    code='''source "$1"
 DOMAIN=proxy.example.com PUBLIC_IP=203.0.113.10
 CANDIDATE_SOURCE=$2
 TMP=$(mktemp -d)
@@ -267,22 +272,38 @@ download_candidate() { CANDIDATE="$TMP/candidate"; cp "$CANDIDATE_SOURCE" "$CAND
 # The function receives no args; bind only this already verified fixture path.
 dns_preflight() { helper domain "$DOMAIN"; helper ipv4 "$PUBLIC_IP"; }
 take_lock
+MENU_ACTION=${3:-0} INCOMING_IPV6=${4:-0}
 install_manager
 check_manager
 '''
-    try:
-        # TCG performs many real helper/process/fsync operations here. Bound the
-        # whole CLI independently of its unchanged per-operation deadlines.
-        s.update_run(['bash','-c',code,'fresh-guest',str(MANAGER/'telemt-web-manager.sh'),str(source)],timeout=900)
-    except s.UpdateCommandFailed:
-        # Emit only fixed failure strings from the trusted manager source;
-        # captured output, TOML, WEB links and arbitrary exception text stay private.
-        raw=s.update_read(Path('/root/fresh-install-private.log'),s.UPDATE_CHUNK)
-        messages=re.findall(r"\bdie '([^'\n]+)'",(MANAGER/'telemt-web-manager.sh').read_text())
-        for message in messages:
-            if ('ERROR: '+message).encode() in raw:
-                print('TWM_FRESH_FAILURE_CATEGORY '+message,flush=True)
-        raise
+    manager=str(MANAGER/'telemt-web-manager.sh')
+    def cli(command, timeout, answer=None):
+        # Keep raw output private. Report only fixed categories from the manager.
+        try:
+            s.update_run(['bash','-c','exec "$@" >/root/fresh-install-private.log 2>&1',
+                          'private-log',*command],timeout=timeout,input_data=answer)
+        except s.UpdateCommandFailed:
+            raw=s.update_read(Path('/root/fresh-install-private.log'),s.UPDATE_CHUNK)
+            for message in re.findall(r"\b(?:ui_)?die '([^'\n]+)'",Path(manager).read_text()):
+                if message.encode() in raw:
+                    print('TWM_FRESH_FAILURE_CATEGORY '+message,flush=True)
+            # Only report source line numbers for fixed safety reasons.
+            for number,line in enumerate((MANAGER/'lib/safety.py').read_text().splitlines(),1):
+                if any(('Safety validation failed ('+message+')').encode() in raw
+                       for message in re.findall(r"['\"]([A-Za-z][A-Za-z /_-]+)['\"]",line)):
+                    print('TWM_SAFETY_SITE safety.py:'+str(number),flush=True)
+            for location in re.findall(rb"Safety validation failed \(([a-z_]+:[0-9]+)\)",raw):
+                print('TWM_SAFETY_SITE '+location.decode(),flush=True)
+            raise
+
+    def verify_link():
+        from web_link_fixture import terminal
+        result,screen=terminal(['bash',manager],b'1\n5\n')
+        assert result==0 and screen.count(s.update_read(layout.state/'web-link.txt').strip())==1
+
+    install=['bash','-c',code,'fresh-guest',manager,str(source)]
+    cli(install,900)
+    verify_link()
     receipt=s.UpdateReceipt.read(layout.receipt)
     assert receipt['installed_version']=='3.5.16' and receipt['origin']=='reviewed-baseline'
     engine=s.UpdateEngine(); engine.ownership(); engine.systemd.identity(receipt); engine.systemd.path_health()
@@ -311,6 +332,114 @@ check_manager
     assert engine.immutable()==before and {path:s.update_hash(path) for path in preserved}==identities
     print('TWM_FRESH_3516_OK actual Install/state/systemd/WEB/Check/idempotent rerun; historical 3.5.12 -> 3.5.13 recovery unchanged',flush=True)
 
+    # Return the disposable guest to its package HTTP profile. Convert only
+    # the locally trusted test lineage to a webroot fixture (offline ACME).
+    uninstall=['bash',str(MANAGER/'telemt-web-manager.sh'),'--uninstall','--confirm-uninstall']
+    cli(uninstall,180)
+    print('TWM_STREAM_UNINSTALL_OK',flush=True)
+    for name in ('stream-sni.d','stream-upstreams.d'):
+        (nginx/name).rmdir()
+    s.update_write(nginx/'nginx.conf',Path('/root/ubuntu-nginx.conf').read_bytes(),0o644)
+    s.update_run(['systemctl','restart','nginx'],timeout=90)
+    assert not s.update_run(['ss','-H','-ltn','sport = :443'])
+    acme=Path('/var/lib/telemt-web-manager-acme')
+    for path in (acme,acme/'.well-known',acme/'.well-known/acme-challenge'):
+        path.mkdir()
+        path.chmod(0o755)
+    # Offline guest DNS is a fixture. Exercise both installed profiles across the matrix.
+    dual = 'VERSION_ID="26.04"' in Path('/etc/os-release').read_text()
+    s.update_write(acme/'.telemt-web-manager',s.acme_marker(HOST,dual).encode(),0o644)
+    s.acme_plan(nginx,HOST,plan,acme,ipv6=dual)
+    for edit in s.update_json(plan.read_bytes())['edits']:
+        s.update_write(Path(edit['path']),edit['content'].encode(),0o644)
+    cert=Path('/etc/letsencrypt')
+    renewal=cert/'renewal'/(HOST+'.conf')
+    s.update_write(renewal,renewal.read_text().replace('standalone',f'webroot\nwebroot_path = {acme},').encode(),0o644)
+    s.certificate_record_stage(layout.state/'certificate.json',HOST,cert,acme,nginx)
+    hook=cert/'renewal-hooks/deploy/telemt-web-manager'
+    s.update_run([str(hook)])
+    bash(f'INCOMING_IPV6={int(dual)} acme_probe')
+    s.update_run(['systemctl','stop','nginx'])
+    sites=nginx/'sites-enabled'
+    local=sites/'local.conf'
+    s.update_write(local,b'server { listen 127.0.0.1:18081; server_name *.example.net; return 200 local; }',0o644)
+    assert not s.update_run(['ss','-H','-ltn','sport = :18081'])
+    originals={path:path.read_bytes() for path in (sites/'default',local,hook,s.nginx_http_file(nginx,True))}
+    with socket.socket() as neighbor:
+        # SNI just closed real TLS connections. Reuse TIME_WAIT, never
+        # a live listener (Uninstall must already have closed the socket).
+        neighbor.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+        neighbor.bind(('127.0.0.1',7444))
+        neighbor.listen()
+        # Answer only the stopped-service prompt in the existing Fresh harness.
+        cli([*install,'1',str(int(dual))],600,b'y\n')
+        verify_link()
+        if dual:
+            reply=s.update_run(['curl','--noproxy','*','-fsS','--max-time','5',
+                                '--resolve',HOST+':443:[::1]','https://'+HOST+'/'])
+            assert reply==(Path(s.SITE_ROOT)/'index.html').read_bytes()
+        assert s.decoy_origin_port(s.read_config(layout.config)['web']['vhosts'][0]['decoy'])==18082
+        direct=s.UpdateEngine()
+        web=s.nginx_http_file(nginx)
+        original=web.read_bytes()
+        if b'http2 on;' in original:
+            # Simulate an Nginx upgrade with the previous exact TWPM template.
+            # Swapping valid variants without its matching manifest must fail.
+            manifest=layout.state/'manifest.json'
+            saved=manifest.read_bytes()
+            legacy=s.render_vhost(HOST,site_digest=s.site_identity(Path(s.SITE_ROOT)),site_port=18082,direct=True,ipv6=dual)
+            s.update_write(web,legacy.encode(),0o644)
+            refused=subprocess.run(['bash',manager,'--check'],capture_output=True,timeout=240)
+            assert refused.returncode and b'Nginx connection differs' in refused.stderr
+            try: direct.ownership()
+            except s.SafetyRefusal: pass
+            else: raise AssertionError('Update accepted a different vhost hash')
+            s.update_write_json(manifest,s.update_json(saved) | {'nginx_sha256':s.update_hash(web)['sha256']})
+            s.update_run(['nginx','-t'])
+            s.update_run(['systemctl','reload','nginx'])
+            cli(['bash',manager,'--check'],240)
+            direct.ownership()
+            assert web.read_text()==legacy
+            s.update_write(web,original,0o644)
+            s.update_write(manifest,saved)
+            print('TWM_PREVIOUS_HTTP2_TEMPLATE_OK Check and Update ownership after simulated upgrade',flush=True)
+        # Add a later implicit TLS site and another loopback-only wildcard.
+        crt,key='/root/other.crt','/root/other.key'
+        s.update_run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','2',
+                      '-subj','/CN=other.example.com','-addext',
+                      'subjectAltName=DNS:other.example.com,DNS:unknown.example.com','-keyout',key,'-out',crt])
+        late=sites/'zzz-other.conf'
+        s.update_write(late,(
+            'server { listen 127.0.0.1:8080; server_name *.example.net; return 200 local; }\n'
+            'server { listen 443 ssl; server_name other.example.com; '
+            f'ssl_certificate {crt}; ssl_certificate_key {key}; return 200 neighbor; }}\n').encode(),0o644)
+        originals[late]=late.read_bytes()
+        s.update_run(['nginx','-t'])
+        s.update_run(['systemctl','reload','nginx'])
+        def neighbor_reply(name):
+            return s.update_run(['curl','--noproxy','*','-fsS','--max-time','4','--cacert',crt,
+                                 '--resolve',name+':443:127.0.0.1','https://'+name+'/'])
+        direct.ownership()
+        before=direct.immutable()
+        assert 'nginx-map' not in before and 'nginx-acme-vhost' in before
+        cli(['bash',manager,'--check'],240)
+        assert before==direct.immutable() and neighbor_reply('other.example.com')==b'neighbor'
+        cli(['bash',manager,'--repair'],240)
+        direct.releases=RecordedReleases('fresh-x86_64')
+        direct.update()
+        cli(['bash',manager,'--install'],300)
+        assert before==direct.immutable()
+        assert all(p.read_bytes()==raw for p,raw in originals.items())
+        verify_link()
+        cli(uninstall,180)
+        assert all(p.read_bytes()==raw for p,raw in originals.items())
+        for name in ('other.example.com','unknown.example.com'):
+            assert neighbor_reply(name)==b'neighbor'
+        s.certificate_record_check(layout.state,HOST,cert,acme,nginx)
+        bash(f'INCOMING_IPV6={int(dual)} acme_probe')
+        assert neighbor.getsockname()[1]==7444
+    print('TWM_DIRECT_HTTPS_OK real Nginx start, 18082, busy 7444, Telemt, Check, Repair, equal Update, Uninstall, later TLS default and HTTP-01',flush=True)
+
 
 def main():
     global ROOT
@@ -326,7 +455,7 @@ def main():
         print('TWM_HTTPS_SNI_RELOAD_OK '+subprocess.check_output(['nginx','-v'],stderr=subprocess.STDOUT,timeout=5).decode().strip(),flush=True)
         engine=setup()
         old=engine.local_receipt(allow_legacy=True)
-        private=Path('/root/baseline-isolation'); private.mkdir(0o700)
+        private=layout.backups/'baseline-isolation'; private.mkdir(0o700)
         probe=engine.isolation.prepare(private/'root',layout.binary)
         # Inspect the real effective leaf contract for the same trusted path
         # and single property the production isolated service receives.
@@ -355,6 +484,9 @@ def main():
         canonical=s.update_quota_read(quota,uid)
         assert canonical['last_reset_epoch_secs']==1700000000
         s.update_quota_preserve(seed,quota,uid)
+        # The next Fresh account can reuse this UID. Its ownership scan must
+        # not see files from the completed synthetic rehearsal.
+        engine.discard_private(private)
         print('TWM_SYNTHETIC_QUOTA_CANONICALIZED_OK separate CI-only user state; two isolated runtime cycles',flush=True)
         sys.path.insert(0,str(ROOT/'tests'))
         import update_isolation_guest
@@ -390,6 +522,9 @@ def main():
         engine=s.UpdateEngine(); engine.systemd.stop(candidate=True)
         journal=engine.journal.read(); trees=layout.trees(journal['transaction_id']); index=engine.snapshot_index()
         engine.rename(layout.data,trees/'previous-accepted-fixture')
+        # This fixture was added after commit-time normalization. Retain its
+        # bytes without keeping the old account alive outside managed DATA.
+        engine.normalize(trees/'previous-accepted-fixture')
         old=journal['old']['receipt']
         engine.tree.clone(trees/'old',layout.data,index,normalized=True)
         engine.publish_binary(layout.backup(journal['transaction_id'])/'old-binary',old['binary'])

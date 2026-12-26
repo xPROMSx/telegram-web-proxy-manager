@@ -47,6 +47,8 @@ class SiteV03Tests(unittest.TestCase):
         # Regression: a foreign Xray listener on 18081 must not block Fresh.
         shell = """
 source ./telemt-web-manager.sh
+NGINX_ROOT=$1
+printf 'events {} http {}' >"$NGINX_ROOT/nginx.conf"
 DOMAIN=proxy.example.com PUBLIC_IP=203.0.113.10 DATA=/var/lib/telemt
 ss() {
     if [[ $* == *"sport = :18081"* ]]; then printf 'LISTEN foreign-xray\\n'; fi
@@ -55,7 +57,7 @@ select_site_port
 [[ $SITE_PORT == 18082 ]]
 generate_config 00000000000000000000000000000000
 """
-        result = subprocess.run(['bash','-c',shell],cwd=ROOT,capture_output=True)
+        result = subprocess.run(['bash','-c',shell,'ports',self.root],cwd=ROOT,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
         config=s.tomllib.loads(result.stdout.decode())
         self.assertEqual(config['web']['vhosts'][0]['decoy']['upstream'],
@@ -101,11 +103,13 @@ generate_config 00000000000000000000000000000000
     def test_all_candidate_origin_ports_busy_refuses(self):
         shell = """
 source ./telemt-web-manager.sh
+NGINX_ROOT=$1
+printf 'events {} http {}' >"$NGINX_ROOT/nginx.conf"
 ss() { printf 'LISTEN foreign-process\\n'; }
 if select_site_port; then exit 99; fi
 [[ -z $SITE_PORT ]]
 """
-        result=subprocess.run(['bash','-c',shell],cwd=ROOT,capture_output=True)
+        result=subprocess.run(['bash','-c',shell,'ports',self.root],cwd=ROOT,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
 
     def test_isolated_update_origin_uses_exact_installed_port(self):

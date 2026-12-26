@@ -62,6 +62,8 @@ with open(sys.argv[1], 'r+b') as disk:
 PY
 }
 
+boot_stage direct-https 'Ubuntu default and implicit/explicit sites, direct HTTPS, ACME, busy 7444' python3 -B /src/tests/test_nginx_direct.py
+boot_stage dependencies 'Install menu and APT fixtures' python3 -B -m unittest discover -s /src/tests -p test_dependencies.py
 boot_stage guest-workdir 'mkdir guest root' mkdir -p /tmp/twm-guest
 cd /tmp/twm-guest
 boot_stage rootfs-extract 'tar -xf Ubuntu rootfs' tar -xf "/work/ubuntu-$family.tar"

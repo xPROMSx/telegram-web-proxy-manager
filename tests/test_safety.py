@@ -224,6 +224,22 @@ class SafetyTests(unittest.TestCase):
 
 
 class ThreeXTopologyTests(unittest.TestCase):
+    def test_dual_stack_needs_existing_sni_ingress(self):
+        host='proxy.example.com'
+        root='/var/lib/telemt-web-manager-acme'
+        before=self.snapshot()
+        s.acme_plan(self.root,host,self.plan,root,ipv6=True)
+        edit=json.loads(self.plan.read_text())['edits'][0]
+        self.assertIn('listen [::]:80;',edit['content'])
+        self.assertEqual(Path(edit['path']).parent,self.root/'sites-enabled')
+        self.assertEqual(self.snapshot(),before)
+        self.stream.write_text(self.stream.read_text().replace('listen     [::]:443;',''))
+        before=self.snapshot()
+        with self.assertRaisesRegex(ValueError,'SNI'):
+            s.nginx_plan(self.root,host,self.plan,ipv6=True)
+        self.plan_nginx()
+        self.assertEqual(self.snapshot(),before)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -462,7 +478,7 @@ printf 'INSTALL_CONTINUED\\n'
         path = self.root / 'sites-enabled/80.conf'
         path.write_text(self.webroot_http())
         before = self.snapshot()
-        acme = self.root / 'conf.d/telemt-web-manager-acme.conf'
+        acme = self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf'
         own_root = '/var/lib/telemt-web-manager-acme'
         s.acme_plan(self.root, 'proxy.example.com', self.plan, own_root)
         plan = json.loads(self.plan.read_text())
@@ -507,7 +523,7 @@ printf 'INSTALL_CONTINUED\\n'
         self.assertEqual(len(self.plan_nginx()['edits']), 2)
         self.assertEqual(before, self.snapshot())
         own_root = '/var/lib/telemt-web-manager-acme'
-        acme = self.root / 'conf.d/telemt-web-manager-acme.conf'
+        acme = self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf'
         try:
             s.acme_plan(self.root, 'proxy.example.com', self.plan, own_root)
         finally:
@@ -546,7 +562,7 @@ printf 'INSTALL_CONTINUED\\n'
         s.acme_plan(self.root, 'proxy.example.com', self.plan, own_root)
         self.assertEqual(before, self.snapshot())
         self.assertEqual(json.loads(self.plan.read_text())['edits'], [dict(
-            path=str(self.root / 'conf.d/telemt-web-manager-acme.conf'),
+            path=str(self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf'),
             content=s.render_acme('proxy.example.com', own_root), old=None)])
 
     def test_current_3x_host_guard_is_foreign_content(self):
@@ -561,7 +577,7 @@ printf 'INSTALL_CONTINUED\\n'
             s.nginx_plan(self.root,'proxy.example.com',self.plan,site_digest='a'*64)
             s.acme_plan(self.root,'proxy.example.com',self.plan,'/var/lib/telemt-web-manager-acme')
             edits=json.loads(self.plan.read_text())['edits']
-            self.assertEqual([e['path'] for e in edits],[str(self.root/'conf.d/telemt-web-manager-acme.conf')])
+            self.assertEqual([e['path'] for e in edits],[str(self.root/'sites-enabled/zz-telemt-web-manager-acme.conf')])
             self.assertEqual(before,self.snapshot())
             Path(edits[0]['path']).write_text(edits[0]['content'])
             s.acme_plan(self.root,'proxy.example.com',self.plan,'/var/lib/telemt-web-manager-acme')
@@ -586,7 +602,7 @@ printf 'INSTALL_CONTINUED\\n'
                 self.assertEqual(len(self.plan_nginx()['edits']), 2)
                 s.acme_plan(self.root, 'proxy.example.com', self.plan, own_root)
                 self.assertEqual(before, self.snapshot())
-                acme = self.root / 'conf.d/telemt-web-manager-acme.conf'
+                acme = self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf'
                 self.assertEqual(json.loads(self.plan.read_text())['edits'], [dict(
                     path=str(acme), content=s.render_acme('proxy.example.com', own_root), old=None)])
                 acme.write_text(s.render_acme('proxy.example.com', own_root))
@@ -606,7 +622,7 @@ printf 'INSTALL_CONTINUED\\n'
                 with self.assertRaises(ValueError):
                     s.acme_plan(self.root, 'proxy.example.com', self.plan, '/var/lib/telemt-web-manager-acme')
                 self.assertEqual(before, self.snapshot())
-                self.assertTrue(all(not e['path'].endswith('/telemt-web-manager-acme.conf')
+                self.assertTrue(all(not e['path'].endswith('telemt-web-manager-acme.conf')
                                     for e in json.loads(self.plan.read_text())['edits']))
         path.write_text(original)
         before = self.snapshot()
@@ -644,8 +660,9 @@ printf 'INSTALL_CONTINUED\\n'
                     s.acme_plan(self.root, 'proxy.example.com', self.plan, '/var/lib/telemt-web-manager-acme')
                 self.assertEqual(before, self.snapshot())
                 self.assertFalse((self.root / 'conf.d/telemt-web-manager-acme.conf').exists())
+                self.assertFalse((self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf').exists())
                 if self.plan.exists():
-                    self.assertTrue(all(not edit['path'].endswith('/telemt-web-manager-acme.conf')
+                    self.assertTrue(all(not edit['path'].endswith('telemt-web-manager-acme.conf')
                                         for edit in json.loads(self.plan.read_text())['edits']))
 
     def test_foreign_http_bodies_do_not_control_twpm_challenge(self):
@@ -762,6 +779,27 @@ class SecurityTests(unittest.TestCase):
 
 
 class FreshInstallInputTests(unittest.TestCase):
+    def test_dns_local_ipv6(self):
+        ip = '203.0.113.10'
+        # Simulate assigned global addresses and the kernel bind, without host networking.
+        def query(*args, **kwargs):
+            return json.dumps([{'addr_info': [
+                dict(local='2001:4860::1'), dict(local='2001:4860::2'),
+                dict(local='2001:4860::3', deprecated=True), {}]}])
+        with patch.object(s.subprocess,'check_output',side_effect=query) as interfaces, \
+                patch.object(s.socket,'socket') as sock:
+            self.assertFalse(s.dns_check(ip, 'alias.example.com.', ip))
+            interfaces.assert_not_called()
+            good = 'alias.example.com.\n2001:4860:0::1\n2001:4860::2'
+            self.assertTrue(s.dns_check(ip, good, ip))
+            sock.return_value.__enter__.return_value.bind.assert_any_call(('2001:4860::1',0))
+            for answer in ('2001:4860::3','2001:4860::4',good+'\n2001:4860::4','::1','ff02::1'):
+                with self.subTest(answer=answer), self.assertRaisesRegex(ValueError,'AAAA'):
+                    s.dns_check(ip, answer, ip)
+            sock.return_value.__enter__.return_value.bind.side_effect=OSError
+            with self.assertRaisesRegex(ValueError,'AAAA'):
+                s.dns_check(ip, good, ip)
+
     def test_helper_domain_still_refuses_uppercase(self):
         result = subprocess.run([sys.executable, str(ROOT/'lib/safety.py'), 'domain',
                                  'Proxy.Example.com'], capture_output=True, timeout=5)

@@ -52,6 +52,7 @@ done
 ''')
         for tool in ('systemd-path','apt-get'): (self.tools/tool).chmod(0o755)
         self.code = '''source "$1"
+NGINX_ROOT="$FIXTURE_MANAGED/etc/nginx" STATE="$FIXTURE_MANAGED/state"
 platform_preflight() {
     printf 'platform %s\\n' "$BASHPID" >>"$FIXTURE_TRACE"
     [[ $FIXTURE_PLATFORM == supported ]] || die 'Unsupported fixture platform'
@@ -85,7 +86,7 @@ main "$@"
 
     def hashes(self):
         return {p.name:hashlib.sha256(p.read_bytes()).digest() for p in self.managed.iterdir()
-                if p.name != 'action'}
+                if p.is_file() and p.name != 'action'}
 
     def run_action(self, missing=('conntrack',), answer=b'1\ny\n', args=(), language='en', **settings):
         for tool in missing: (self.tools/tool).unlink()
@@ -270,11 +271,94 @@ dependency_commands show-web-link
         self.assertNotIn('Missing required dependencies:',text)
         self.assertIn('Unsupported fixture platform',text)
 
-    def test_nginx_is_prerequisite_never_auto_provisioned(self):
-        result,text,trace=self.run_action(missing=('nginx','conntrack'))
+    def test_nginx_offer_and_retry(self):
+        for mode, answer, args in (('success',b'1\nn\n',()), ('success',b'',('--install',)),
+                                   ('update-fail',b'1\ny\n',()), ('install-fail',b'1\ny\n',()),
+                                   ('success',b'1\ny\n',())):
+            with self.subTest(mode=mode, answer=answer):
+                self.trace.unlink(missing_ok=True)
+                result,text,trace=self.run_action(missing=('nginx','conntrack'),
+                    answer=answer, args=args, FIXTURE_APT=mode)
+                self.assertIn('nginx -> package: nginx',text)
+                if mode == 'success' and answer.endswith(b'y\n'):
+                    self.assertEqual(result,0)
+                    self.assertIn('action install',trace)
+                    self.assertIn('--no-remove',trace)
+                else:
+                    self.refused(result,trace)
+                    if mode == 'success': self.assertNotIn('apt ',trace)
+                for name in ('nginx','conntrack'):
+                    (self.tools/name).write_text('#!/bin/bash\nexit 0\n')
+                    (self.tools/name).chmod(0o755)
+
+    def test_nginx_package_cannot_remove_or_overwrite_existing_files(self):
+        root=self.managed/'etc/nginx'
+        root.mkdir(parents=True)
+        (root/'nginx.conf').write_text('neighbor')
+        result,text,trace=self.run_action(missing=('nginx',))
         self.refused(result,trace)
-        self.assertNotIn('apt ',trace); self.assertNotIn('Install missing packages now?',text)
-        self.assertIn('Nginx is not installed automatically',text)
+        self.assertNotIn('apt ',trace)
+        self.assertIn('Files preserved',text)
+        self.assertEqual((root/'nginx.conf').read_text(),'neighbor')
+
+    def test_nginx_package_paths_outside_etc_nginx(self):
+        # nginx-common.postinst chmod/chowns its log path and copies the default
+        # index through /var/www/html. Test an unrelated target on both releases.
+        marker=self.root/'untouched'
+        marker.mkdir()
+        for name in ('var/log/nginx','var/www/html','var/www','var/lib/nginx',
+                     'etc/systemd/system/nginx.service','usr/lib/systemd/system/nginx.service',
+                     'etc/default/nginx','etc/init.d/nginx','etc/logrotate.d/nginx',
+                     'etc/ufw/applications.d/nginx','usr/share/nginx/html/index.html'):
+            with self.subTest(name=name):
+                link=self.managed/name
+                link.parent.mkdir(parents=True,exist_ok=True)
+                if link.is_dir(): link.rmdir()
+                link.symlink_to(marker)
+                self.trace.unlink(missing_ok=True)
+                try:
+                    result,text,trace=self.run_action(missing=('nginx',))
+                    self.refused(result,trace)
+                    self.assertNotIn('apt ',trace)
+                    self.assertIn(name,text)
+                finally:
+                    link.unlink()
+                    if not (self.tools/'nginx').exists(): (self.tools/'nginx').touch(mode=0o755)
+
+    def test_nginx_package_never_exposes_existing_html(self):
+        html=self.managed/'var/www/html'
+        html.mkdir(parents=True)
+        for name in ('index.html','.private','link'):
+            with self.subTest(name=name):
+                entry=html/name
+                if name=='link': entry.symlink_to(self.root/'missing')
+                else: entry.write_text('private sentinel')
+                self.trace.unlink(missing_ok=True)
+                result,text,trace=self.run_action(missing=('nginx',))
+                self.assertNotIn('apt ',trace)
+                self.refused(result,trace)
+                self.assertIn('/var/www/html',text)
+                self.assertNotIn('private sentinel',text)
+                if name=='link': self.assertTrue(entry.is_symlink())
+                else: self.assertEqual(entry.read_text(),'private sentinel')
+                entry.unlink()
+                (self.tools/'nginx').touch(mode=0o755)
+        self.trace.unlink(missing_ok=True)
+        result,_,trace=self.run_action(missing=('nginx',))
+        self.assertEqual(result,0)
+        self.assertIn('apt install ',trace)
+        self.trace.unlink()
+        (html/'index.html').write_text('existing nginx site')
+        result,_,trace=self.run_action(missing=())
+        self.assertEqual(result,0)
+        self.assertNotIn('apt ',trace)
+
+    def test_nginx_port_conflict_before_apt(self):
+        (self.tools/'ss').write_text('#!/bin/bash\necho busy\n')
+        result,text,trace=self.run_action(missing=('nginx',))
+        self.refused(result,trace)
+        self.assertNotIn('apt ',trace)
+        self.assertIn('80',text)
 
     def test_systemd_path_still_required_after_install(self):
         result,text,trace=self.run_action(FIXTURE_RUNTIME_PATH='/missing-fixture-runtime-path')

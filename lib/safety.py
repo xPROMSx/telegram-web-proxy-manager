@@ -9,6 +9,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -448,13 +449,12 @@ def acme_state(root, host, webroot):
     for path in (webroot, webroot / ".well-known", webroot / ".well-known/acme-challenge"):
         safe_path(path)
         require(path.is_dir(), "ACME webroot incomplete")
+    vhost = nginx_http_file(root, True)
+    require(vhost.is_file(), "ACME vhost missing or changed")
+    ipv6 = acme_ipv6(vhost, host, webroot)
     marker = webroot / ".telemt-web-manager"
     safe_path(marker)
-    require(marker.is_file() and marker.read_text() == host + "\n", "ACME marker missing or changed")
-    vhost = Path(root) / "conf.d/telemt-web-manager-acme.conf"
-    safe_path(vhost)
-    require(vhost.is_file() and vhost.read_text() == render_acme(host, webroot),
-            "ACME vhost missing or changed")
+    require(marker.is_file() and marker.read_text() == acme_marker(host, ipv6), "ACME marker missing or changed")
     parser = Nginx(root)
     nodes = parser.read(parser.root / "nginx.conf")
     http = exact(nodes, "http")
@@ -495,10 +495,28 @@ def dns_check(a_text, aaaa_text, expected):
     require(resolved, "DNS A missing: the domain or CNAME chain has no final IPv4 address")
     require(len(resolved) == 1, "DNS A has multiple IPv4 addresses; keep only the server IPv4")
     require(str(resolved[0]) == expected, "DNS A points to another IPv4; it must match the server IPv4")
-    for address in addresses(aaaa_text):
-        require(address.version == 6 and address.ipv4_mapped is None,
-                "DNS AAAA is not a real IPv6 address")
-        require(False, "DNS AAAA exists: remove the IPv6 record before installing this IPv4 proxy")
+    incoming = set(addresses(aaaa_text))
+    if not incoming:
+        return False
+    reason = ('DNS AAAA exists but is not a usable global IPv6 of this VPS. Check the interface and AAAA. / '
+              'AAAA не соответствует доступному глобальному IPv6 этого VPS. Проверьте адрес интерфейса и AAAA.')
+    require(all(a.version == 6 and a.is_global and not a.is_multicast
+                and a.ipv4_mapped is None for a in incoming), reason)
+    try:
+        links = json.loads(subprocess.check_output(
+            ['ip','-j','-6','address','show','scope','global'], stderr=subprocess.DEVNULL))
+        local = {ipaddress.ip_address(item['local']) for link in links for item in link['addr_info']
+                 if 'local' in item and not any(item.get(flag) for flag in ('tentative','dadfailed','deprecated'))}
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        raise SafetyRefusal('Cannot read local IPv6. Check ip -6 addr. / Не удалось прочитать адреса IPv6. Проверьте ip -6 addr.')
+    require(incoming <= local, reason)
+    for address in incoming:
+        try:
+            with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+                probe.bind((str(address), 0))
+        except OSError:
+            raise SafetyRefusal(reason)
+    return True
 
 
 @dataclass
@@ -516,6 +534,7 @@ class Nginx:
         safe_path(root)
         self.root = Path(root).resolve()
         self.sources = {}
+        self.included = {}
         self.stack = []
         self.reads = 0
 
@@ -579,8 +598,11 @@ class Nginx:
                     node.children = []
                     matches = sorted(glob.glob(str(include)))
                     require(matches or any(c in str(include) for c in "*?["))
+                    self.included[id(node)] = []
                     for item in matches:
-                        node.children.extend(self.read(item, context))
+                        children = self.read(item, context)
+                        self.included[id(node)].append((Path(item),children))
+                        node.children.extend(children)
             require(not nested)
             return nodes, len(source)
 
@@ -689,7 +711,7 @@ def nginx_stream_includes(parser, nodes, stream, mapping):
                     if node.args[0] == 'include': yield from level(node.children)
             require(matches[0] in list(level(context.children)), 'misplaced stream extension point')
         found.append(bool(matches))
-    require(found[0] == found[1], 'incomplete stream extension contract')
+    require(found[0] == found[1], 'incomplete stream extension contract. Restore both includes, sites unchanged. / Восстановите оба stream include. Сайты не изменены.')
     if all(found):
         for directory in paths:
             safe_path(directory)
@@ -761,8 +783,164 @@ def nginx_web_backend(http, vhost):
                     'dynamic HTTP upstream hostname needs manual review')
 
 
+def nginx_http_file(root, acme=False, *, target=None):
+    """Only the fixed legacy location or one late Ubuntu HTTP include."""
+    name = 'telemt-web-manager' + ('-acme' if acme else '') + '.conf'
+    root = Path(root)
+    paths = [root/'conf.d'/name, root/'sites-enabled'/('zz-'+name)]
+    found = [p for p in paths if os.path.lexists(p)]
+    require(len(found) <= 1, 'duplicate TWPM HTTP files in conf.d and sites-enabled. Both preserved. Check the backup. / '
+            'Дублируются файлы TWPM в conf.d и sites-enabled. Оба сохранены. Сверьте с копией.')
+    path = found[0] if found else (paths[1] if target == 'sites-enabled' else paths[0])
+    safe_path(path)
+    return path
+
+
+def nginx_mode(parser, nodes):
+    streams = exact(nodes, 'stream')
+    require(len(streams) <= 1, 'duplicate stream in nginx.conf')
+    if streams:
+        return 'stream'
+    for name in ('stream-sni.d', 'stream-upstreams.d', 'stream-enabled',
+                 'xray-auto-lite-stream.inc', 'xray-auto-lite-http.inc'):
+        require(not os.path.lexists(parser.root/name),
+                f'Inactive {name} without stream in nginx.conf. Restore SNI routing. / '
+                f'{name} без stream в nginx.conf. Восстановите маршрутизацию SNI.')
+    return 'direct'
+
+
+def nginx_server_http2():
+    """Probe the server directive without loading or editing the host configuration."""
+    if not shutil.which('nginx'):
+        return False
+    with tempfile.TemporaryDirectory() as directory:
+        config = Path(directory)/'nginx.conf'
+        config.write_text('pid nginx.pid; events {} http { access_log off; server { http2 on; } }')
+        return subprocess.run(['nginx','-t','-q','-e','stderr','-p',directory+'/', '-c',str(config)],
+                              capture_output=True,timeout=10).returncode == 0
+
+
+def http_placement(parser, http):
+    # Use the last standard wildcard. In Ubuntu sites-enabled follows conf.d.
+    # Compare the actual include order (including symlink names) with each
+    # implicit default. An explicit default_server never depends on order.
+    includes = [n for n in http.children if n.args[0] == 'include' and
+                parser.root/n.args[1] in (parser.root/'conf.d/*.conf', parser.root/'sites-enabled/*')
+                and (parser.root/n.args[1]).parent.is_dir()]
+    target = (parser.root/includes[-1].args[1]).parent.name if includes else None
+    # Entries before this include precede any new file. Within it, compare
+    # against the file for the affected port, even if its peer lives elsewhere.
+    earlier = {}
+    for node in http.children:
+        if includes and node is includes[-1]:
+            for path, children in parser.included[id(node)]:
+                earlier.update((id(n),path.name) for n in expand(children))
+            break
+        earlier.update((id(n),'') for n in expand([node]))
+    return target, earlier
+
+
+def preserve_defaults(defaults, earlier, web, acme, ipv6):
+    for (number, v6), first in defaults.items():
+        path = web if number == 443 else acme
+        if (not v6 or ipv6) and not path.exists():
+            listener = f'[::]:{number}' if v6 else str(number)
+            require(first is None or (id(first) in earlier and earlier[id(first)] < path.name),
+                    f'New listen {listener} would replace the implicit default. Sites unchanged. Set default_server on the existing site. / '
+                    f'Изменился бы сайт по умолчанию на {listener}. Сайты сохранены. Укажите default_server для действующего сайта.')
+
+
+def direct_http_plan(parser, http, host, webroot, installed, uninstall, digest, port, acme_only, absent, ipv6):
+    target, earlier = http_placement(parser, http)
+    require(target or absent, 'No usable HTTP include. Sites unchanged. Check conf.d and sites-enabled. / '
+            'Нет доступного HTTP include. Сайты сохранены. Проверьте conf.d и sites-enabled.')
+    web = nginx_http_file(parser.root, target=target)
+    acme = nginx_http_file(parser.root, True, target=target)
+    nginx_web_backend(http, web)
+    servers = exact(http.children, 'server')
+    defaults = {}
+    for server in servers:
+        if server.path in (web, acme):
+            continue
+        listeners = exact(server.children, 'listen')
+        public = not listeners
+        if not listeners:
+            defaults.setdefault((80, False), server)
+        for listen in listeners:
+            address, *flags = listen.args[1:]
+            if address.startswith('*:'):
+                address = '0.0.0.0'+address[1:]
+            if address.startswith('unix:'):
+                continue
+            require(re.fullmatch(r'[0-9]+|[0-9.]+:[0-9]+|\[[0-9a-fA-F:]+\]:[0-9]+', address),
+                    'ambiguous Nginx listen address')
+            number = int(address.rsplit(':',1)[-1])
+            require(number != 18080 and (not (digest or web.exists()) or number != port),
+                    f'HTTP listen {number} conflicts with Telemt. Sites unchanged. Review the listener. / '
+                    f'Порт {number} занят в Nginx. Сайты сохранены. Проверьте listen.')
+            if number not in (80,443):
+                continue
+            public = True
+            require(address in (str(number), f'0.0.0.0:{number}', f'[::]:{number}')
+                    and set(flags) <= {'default_server','ssl','http2'}
+                    and ('ssl' in flags) == (number == 443),
+                    f'Cannot preserve listen {number}. Review the socket. / Проверьте listen {number}, сохранить маршрут нельзя.')
+            key = number, address.startswith('[')
+            defaults.setdefault(key, server)
+            if 'default_server' in flags:
+                defaults[key] = None
+        if not public:
+            continue
+        for names in exact(server.children, 'server_name'):
+            for name in names.args[1:]:
+                if name.lower().rstrip('.') == host:
+                    raise NginxDomainInUse()
+                require(not name.startswith(('~','.')) and not any(c in name for c in '*$\\'),
+                        'Ambiguous server_name. Sites unchanged. Check domain coverage. / '
+                        'Неоднозначное имя. Сайты сохранены. Проверьте шаблон server_name для домена.')
+    if not absent:
+        preserve_defaults(defaults, earlier, web, acme, ipv6)
+    if acme.exists():
+        acme_ipv6(acme, host, webroot, ipv6)
+        require(sum(n.path == acme for n in servers) == 1, 'changed or inactive TWPM ACME vhost')
+    if absent:
+        return {},web,acme
+    if web.exists():
+        source = web.read_text()
+        current = site_vhost_digest(source)
+        require(current and (not digest or digest == current)
+                and site_vhost_matches(source,host,current,port,'direct'),
+                'TWPM direct HTTPS vhost changed. Restore it from backup. / Восстановите изменённый HTTPS-файл TWPM из копии.')
+        require([n.args[0] for n in expand(http.children) if n.path == web] == ['upstream','server','server'],
+                'direct HTTPS vhost missing, duplicated or misplaced')
+    else:
+        require(not installed, 'Missing TWPM direct HTTPS vhost. / Нет файла HTTPS TWPM.')
+    if acme_only:
+        edits = {} if acme.exists() else {acme:render_acme(host,webroot,ipv6)}
+    elif uninstall:
+        edits = {web:None}
+    elif web.exists():
+        edits = {}
+    else:
+        edits = {web:render_vhost(host,site_digest=digest,site_port=port,direct=True,ipv6=ipv6,
+                                  server_http2=bool(digest) and nginx_server_http2())}
+    return edits,web,acme
+
+
+def save_nginx_plan(parser, output, edits, mode, web, acme):
+    snapshot = {str(p): hashlib.sha256(s.encode()).hexdigest() for p,s in parser.sources.items()}
+    plan = dict(mode=mode, vhost=str(web), acme=str(acme), snapshot=snapshot,
+                edits=[dict(path=str(p), content=s,
+                            old=base64.b64encode(p.read_bytes()).decode() if p.exists() else None)
+                       for p,s in edits.items()])
+    Path(output).write_text(json.dumps(plan))
+
+
+SNI_IPV6 = '# TWPM SNI ingress [::]:443\n'
+
+
 def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme", uninstall=False,
-               keepalive=False, site_digest=None, site_port=18081, manifest=None):
+               keepalive=False, site_digest=None, site_port=18081, manifest=None, acme_only=False, absent=False, ipv6=False):
     installed = uninstall or keepalive or (manifest is not None and Path(manifest).is_file())
     domain(host)
     if site_digest is not None:
@@ -770,7 +948,18 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
     parser = Nginx(root)
     nodes = parser.read(Path(root) / "nginx.conf")
     streams, https = exact(nodes, "stream"), exact(nodes, "http")
-    require(len(streams) == len(https) == 1)
+    require(len(https) == 1, 'expected one http section in nginx.conf')
+    if nginx_mode(parser,nodes) == 'direct':
+        web = nginx_http_file(parser.root)
+        if absent:
+            require(not os.path.lexists(web), 'TWPM HTTPS file still present / Остался HTTPS-файл TWPM')
+        if web.exists() and not site_digest:
+            site_port = site_vhost_port(web.read_text())
+        edits,web,acme = direct_http_plan(parser,https[0],host,acme_root,installed,uninstall,
+                                          site_digest,site_port,acme_only,absent,ipv6)
+        save_nginx_plan(parser,output,edits,'direct',web,acme)
+        if absent: return nodes
+        return {} if uninstall else None
     stream, http = streams[0], https[0]
     require(all(n.args[0] in ("map", "upstream", "server", "map_hash_bucket_size", "limit_conn_zone")
                 for n in expand(stream.children)),
@@ -779,7 +968,8 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
     require(not buckets or (len(buckets) == 1 and buckets[0].args == ["map_hash_bucket_size", "272"]
                             and buckets[0].children is None), "unknown stream hash bucket contract")
     maps = exact(stream.children, "map")
-    require(len(maps) == 1)
+    require(len(maps) == 1, 'Expected one SNI map. Restore the router. Sites unchanged. / '
+            'Восстановите единственную карту SNI. Сайты не изменены.')
     ipv4_listens = (["443"], ["0.0.0.0:443"])
     router_listens = (*ipv4_listens, ["[::]:443"])
     routers = [server for server in exact(stream.children, "server")
@@ -790,6 +980,10 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
             and re.fullmatch(r"\$[a-zA-Z_][a-zA-Z_0-9]*", mapping.args[2]))
     include_contract = nginx_stream_includes(parser, nodes, stream, mapping)
     stream_files = nginx_stream_files(parser, host)
+    if not installed and manifest is not None and site_digest:
+        require(include_contract,
+                'Restore active stream-sni.d and stream-upstreams.d includes. Shared files unchanged. / '
+                'Восстановите include stream-sni.d и stream-upstreams.d. Общие файлы не изменены.')
     directives = [n.args for n in expand(router.children)]
     allowed = {"listen", "proxy_pass", "ssl_preread", "proxy_protocol", "proxy_timeout",
                "proxy_connect_timeout", "access_log", "error_log", "tcp_nodelay",
@@ -803,11 +997,17 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
                      ["proxy_pass", mapping.args[2]]):
         require([d for d in directives if d[0] == required[0]] == [required])
     listens = [d[1:] for d in directives if d[0] == "listen"]
-    # Existing IPv6 ingress does not enable IPv6 Telemt egress or permit an AAAA
-    # record for the new WEB hostname. Never edit these existing listen lines.
     require(len(listens) in (1, 2) and len({tuple(x) for x in listens}) == len(listens))
     require(sum(x in ipv4_listens for x in listens) == 1)
     require(all(x in router_listens for x in listens))
+    vhost = parser.root / "conf.d" / "telemt-web-manager.conf"
+    safe_path(vhost)
+    if vhost.exists():
+        ipv6 = SNI_IPV6 in vhost.read_text()
+    if ipv6:
+        require(['[::]:443'] in listens,
+                'AAAA needs an existing SNI listener on [::]:443. Check the router. No changes made. / '
+                'Для AAAA нужен вход SNI на [::]:443. Проверьте маршрутизатор. Изменений нет.')
     entries = list(expand(mapping.children))
     hostname_flags = [n for n in entries if n.args[0] == "hostnames"]
     require(not hostname_flags or (len(hostname_flags) == 1 and entries[0] == hostname_flags[0]
@@ -843,8 +1043,6 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
             "map target is not a recognized upstream")
     owned = [n for n in upstreams if n.args == ["upstream", "twm_frontend"]]
     existing = [n for n in entries if n.args[0] == host]
-    vhost = parser.root / "conf.d" / "telemt-web-manager.conf"
-    safe_path(vhost)
     owned_site = site_vhost_digest(vhost.read_text()) if vhost.exists() else None
     owned_port = site_vhost_port(vhost.read_text()) if owned_site else None
     if site_digest is not None and owned_port is not None:
@@ -854,10 +1052,10 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
     # and explicit optimization must prove exclusive use before publishing it.
     if keepalive or site_digest or owned_site or not vhost.exists() or vhost.read_text() == render_vhost(host):
         nginx_web_backend(http, vhost)
-    acme = parser.root / "conf.d" / "telemt-web-manager-acme.conf"
+    acme = nginx_http_file(parser.root, True)
     if acme.exists() or acme.is_symlink():
         safe_path(acme)
-        require(acme.read_text() == render_acme(host, acme_root), "changed ACME vhost")
+        acme_ipv6(acme, host, acme_root, ipv6)
         require(sum(n.path == acme and n.args[0] == "server" for n in walk(nodes)) == 1)
     # Only an actual top-level http include proves where the new vhost is loaded.
     includes = [n for n in http.children if n.args[0] == "include"]
@@ -868,7 +1066,7 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
         if n.path in (vhost, acme):
             continue
         if n.args[0] == "server_name":
-            if host in n.args[1:]:
+            if host in (name.lower().rstrip(".") for name in n.args[1:]):
                 raise NginxDomainInUse()
         if n.args[0] == "listen" and n not in exact(router.children, "listen"):
             require(len(n.args) >= 2)
@@ -879,6 +1077,8 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
                 require(int(address.rsplit(":", 1)[-1]) not in
                         ((443,7444,18080,origin_port) if site_digest or owned_site else (443,7444,18080)))
     edits = {}
+    if existing and not (installed or owned or vhost.exists()):
+        raise NginxDomainInUse()
     if existing or owned or vhost.exists():
         valid = len(existing) == len(owned) == 1 and vhost.exists()
         if installed:
@@ -902,7 +1102,7 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
                     'Manager upstream differs in /etc/nginx; possible files from another server (3x-ui backup). No changes; save a copy or remove leftovers manually. Keep needed Let\'s Encrypt certificates. / '
                     'Upstream менеджера в /etc/nginx отличается; возможны файлы с другого сервера (бэкап 3x-ui). Изменений нет; сохраните копию или уберите остатки вручную. Нужные сертификаты Let\'s Encrypt сохраните.')
         valid = vhost.read_text() in (render_vhost(host), render_vhost(host, keepalive=False),
-                                     render_vhost(host,site_digest=owned_site,site_port=origin_port))
+                                     render_vhost(host,site_digest=owned_site,site_port=origin_port,ipv6=ipv6))
         if installed:
             require(valid, "Manager vhost differs: /etc/nginx/conf.d/telemt-web-manager.conf. The Nginx connection differs from the one created by this manager. Nothing changed; manual review required. Keep Let's Encrypt certificates. / Файл подключения менеджера /etc/nginx/conf.d/telemt-web-manager.conf отличается. Подключение к Nginx отличается от созданного менеджером. Изменений нет; нужна ручная проверка. Сертификаты Let's Encrypt сохраните.")
         else:
@@ -930,7 +1130,7 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
         for path, literal in stream_files:
             safe_path(path)
             edits[path] = literal
-        edits[vhost] = render_vhost(host,site_digest=site_digest,site_port=origin_port)
+        edits[vhost] = render_vhost(host,site_digest=site_digest,site_port=origin_port,ipv6=ipv6)
     elif not (existing or owned or vhost.exists()):
         source = parser.sources[mapping.path]
         require(mapping.path == stream.path or mapping.path.is_relative_to(parser.root))
@@ -939,7 +1139,7 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
         shifted = mapping.close + len(f"    {host} twm_frontend; # telemt-web-manager\n") + 1
         content = edits[mapping.path]
         edits[mapping.path] = content[:shifted] + "\n# telemt-web-manager\nupstream twm_frontend { server 127.0.0.1:7444; }\n" + content[shifted:]
-        edits[vhost] = render_vhost(host,site_digest=site_digest,site_port=origin_port)
+        edits[vhost] = render_vhost(host,site_digest=site_digest,site_port=origin_port,ipv6=ipv6)
     if keepalive:
         require(not uninstall and len(existing) == len(owned) == 1 and vhost.exists())
         if vhost.read_text() == render_vhost(host,keepalive=False): edits[vhost] = render_vhost(host)
@@ -957,11 +1157,8 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
             for start, end in sorted(spans, reverse=True): content = content[:start] + content[end:]
             edits[path] = content
         edits[vhost] = None
-    snapshot = {str(p): hashlib.sha256(s.encode()).hexdigest() for p, s in parser.sources.items()}
-    plan = {"snapshot": snapshot, "edits": [{"path": str(p), "content": s,
-            "old": base64.b64encode(p.read_bytes()).decode() if p.exists() else None}
-            for p, s in edits.items()]}
-    Path(output).write_text(json.dumps(plan))
+    save_nginx_plan(parser,output,edits,'stream',vhost,acme)
+    if absent: return nodes
     if uninstall: return managed
 
 
@@ -974,18 +1171,33 @@ def nginx_keepalive_plan(root, host, output, acme_root, manifest):
     require(type(value['schema']) is int and value['schema'] == 1 and value['domain'] == host)
     nginx_plan(root, host, output, acme_root, keepalive=True)
     plan = json.loads(Path(output).read_text())
-    vhost = str(Path(root).resolve() / 'conf.d/telemt-web-manager.conf')
+    vhost = plan['vhost']
     require(plan['snapshot'][vhost] == value['nginx_sha256'], 'Nginx manifest hash differs')
     plan['snapshot'][str(Path(manifest))] = hashlib.sha256(raw).hexdigest()
     Path(output).write_text(json.dumps(plan))
 
 
-def render_acme(host, webroot):
+def acme_marker(host, ipv6):
+    # Bind the retained vhost variant even after Uninstall removes the manifest.
+    return host + ('\nipv6\n' if ipv6 else '\n')
+
+
+def acme_ipv6(path, host, webroot, required=False):
+    source = path.read_text()
+    dual = source == render_acme(host, webroot, True)
+    require(dual or source == render_acme(host, webroot), 'changed ACME vhost. Restore the backup. / Изменён сайт ACME. Восстановите копию.')
+    require(not required or dual, 'AAAA needs [::]:80. Retained IPv4 ACME site unchanged. Review renewal before reinstalling. / '
+            'Для AAAA нужен [::]:80. Сайт ACME IPv4 сохранён. Проверьте продление до повторной установки.')
+    return dual
+
+
+def render_acme(host, webroot, ipv6=False):
+    listen = '80;\n    listen [::]:80' if ipv6 else '80'
     domain(host)
     require(re.fullmatch(r"/[A-Za-z0-9_./-]+", str(webroot)) and ".." not in Path(webroot).parts)
     return f'''# Managed by telemt-web-manager v1. Persistent ACME webroot.
 server {{
-    listen 80;
+    listen {listen};
     server_name {host};
     access_log off;
     error_log /dev/null crit;
@@ -999,13 +1211,17 @@ server {{
 '''
 
 
-def acme_plan(root, host, output, webroot):
+def acme_plan(root, host, output, webroot, ipv6=False):
     # Reuse the WEB contract before permitting any HTTP mutation.
-    nginx_plan(root, host, output, webroot)
+    nginx_plan(root, host, output, webroot, acme_only=True, ipv6=ipv6)
+    if strict_json(output)['mode'] == 'direct':
+        return
     parser = Nginx(root)
     nodes = parser.read(parser.root / "nginx.conf")
     http = exact(nodes, "http")[0]
-    acme = parser.root / "conf.d/telemt-web-manager-acme.conf"
+    target, earlier = http_placement(parser, http)
+    acme = nginx_http_file(parser.root, True, target=target)
+    defaults = {}
     port80 = set()
     for server in exact(http.children, "server"):
         if server.path == acme:
@@ -1017,6 +1233,8 @@ def acme_plan(root, host, output, webroot):
                 domain(name) # No wildcard/regex/escaped/dynamic name precedence.
             require(name != host or server.path.name == "telemt-web-manager.conf")
         listens = exact(server.children, "listen")
+        if not listens:
+            defaults.setdefault((80, False), server)
         if not any(n.args[1] in ("80", "0.0.0.0:80", "[::]:80") for n in listens):
             continue
         require(len(listens) in (1, 2)
@@ -1034,26 +1252,36 @@ def acme_plan(root, host, output, webroot):
                 require(not set(names[0].args[1:]).intersection(
                     name for n in exact(other.children, "server_name") for name in n.args[1:]),
                     "ambiguous port 80 names")
-        port80.update(id(n) for n in listens)
+        for listen in listens:
+            defaults.setdefault((80, listen.args[1].startswith('[')), server)
+            port80.add(id(listen))
     for n in walk(nodes):
         if n.args[0] == "listen" and n.path != acme:
             if n.args[1].rsplit(":", 1)[-1].isdigit() and int(n.args[1].rsplit(":", 1)[-1]) == 80:
                 require(id(n) in port80, "unrecognized port 80 topology")
     edits = []
     if not acme.exists():
-        safe_path(acme)
-        edits = [{"path": str(acme), "content": render_acme(host, webroot), "old": None}]
+        preserve_defaults(defaults, earlier, None, acme, ipv6)
+        edits = [{"path": str(acme), "content": render_acme(host, webroot, ipv6), "old": None}]
     Path(output).write_text(json.dumps({
         "snapshot": {str(p): hashlib.sha256(s.encode()).hexdigest() for p, s in parser.sources.items()},
         "edits": edits}))
 
 
-def port80_config(root):
+def nginx_listen_ports(root):
     parser = Nginx(root)
     nodes = parser.read(parser.root / "nginx.conf")
-    print(int(any(n.args[0] == "listen" and len(n.args) >= 2
-                  and n.args[1].rsplit(":", 1)[-1].isdigit()
-                  and int(n.args[1].rsplit(":", 1)[-1]) == 80 for n in walk(nodes))))
+    implicit = any(not exact(server.children,'listen') for http in exact(nodes,'http')
+                   for server in exact(http.children,'server'))
+    ports = {int(n.args[1].rsplit(':',1)[-1]) for n in walk(nodes)
+             if n.args[0] == 'listen' and len(n.args) >= 2 and n.args[1].rsplit(':',1)[-1].isdigit()}
+    if implicit:
+        ports.add(80)
+    return ports
+
+
+def port80_config(root):
+    print(int(80 in nginx_listen_ports(root)))
 
 
 def decoy_origin_port(decoy):
@@ -1096,19 +1324,29 @@ def render_site_server(directory=None, port=18081):
 '''
 
 
-def render_vhost(host, keepalive=True, site_digest=None, site_port=18081):
+def render_vhost(host, keepalive=True, site_digest=None, site_port=18081, *, direct=False, server_http2=False, ipv6=False):
     require(site_digest is None or (keepalive and re.fullmatch(r'[0-9a-f]{64}',site_digest)))
     upstream = ('upstream twpm_web_backend {\n    server 127.0.0.1:18080;\n    keepalive 32;\n}\n'
                 if keepalive else '')
     if site_digest: upstream = f'# TWPM original site v0.3 sha256: {site_digest}\n'+upstream
     backend = 'twpm_web_backend' if keepalive else '127.0.0.1:18080'
+    listen = '127.0.0.1:7444 ssl http2 proxy_protocol'
+    if direct:
+        options = ' ssl' if server_http2 else ' ssl http2'
+        listen = '443' + options
+        if ipv6:
+            listen += ';\n    listen [::]:443' + options
+        if server_http2:
+            listen += ';\n    http2 on'
+    elif ipv6:
+        upstream = SNI_IPV6 + upstream
+    trust = '' if direct else '    set_real_ip_from 127.0.0.1;\n    real_ip_header proxy_protocol;\n'
+    client = '$realip_remote_addr' if direct else '$remote_addr'
     return f'''# Managed by telemt-web-manager v1. Manual changes require review.
 {upstream}server {{
-    listen 127.0.0.1:7444 ssl http2 proxy_protocol;
+    listen {listen};
     server_name {host};
-    set_real_ip_from 127.0.0.1;
-    real_ip_header proxy_protocol;
-    access_log off;
+{trust}    access_log off;
     error_log /dev/null crit;
     ssl_certificate /etc/letsencrypt/live/{host}/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/{host}/privkey.pem;
@@ -1120,7 +1358,7 @@ def render_vhost(host, keepalive=True, site_digest=None, site_port=18081):
         proxy_pass http://{backend};
         proxy_http_version 1.1;
         proxy_set_header Host {host};
-        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-For {client};
         proxy_set_header Connection "";
         proxy_set_header Upgrade "";
         proxy_connect_timeout 5s;
@@ -1477,7 +1715,7 @@ def uninstall_plan(output, binary, config, unit, data, state, nginx_root, cert_r
             and set(manifest) == {'schema', 'domain', 'public_ip', 'unit_sha256', 'nginx_sha256', 'acme_webroot'})
     host = domain(manifest['domain'])
     require(all(re.fullmatch('[0-9a-f]{64}', manifest[key]) for key in ('unit_sha256','nginx_sha256')))
-    vhost = Path(nginx_root) / 'conf.d/telemt-web-manager.conf'
+    vhost = nginx_http_file(nginx_root)
     for path, key in ((unit, 'unit_sha256'), (vhost, 'nginx_sha256')):
         safe_path(path)
         require(hashlib.sha256(Path(path).read_bytes()).hexdigest() == manifest[key])
@@ -1723,7 +1961,20 @@ def planned_unlink(plan, path):
         os.unlink(path)
 
 
-def certificate_cleanup_plan(output, state, host, cert_root, webroot, nginx_root, hook):
+def nginx_absence_plan(nginx_root, host, output, webroot, mode=None):
+    nodes = nginx_plan(nginx_root, host, output, webroot, absent=True)
+    plan = strict_json(output)
+    require(mode is None or plan['mode'] == mode, 'Nginx mode changed / Изменился режим Nginx')
+    if plan['mode'] == 'stream':
+        expected = {Path(plan['vhost']),
+                    *(path for path, _ in nginx_stream_files(Nginx(nginx_root), host))}
+        require(all(not os.path.lexists(path) for path in expected)
+                and any(edit['path'] == plan['vhost'] and edit['old'] is None for edit in plan['edits']),
+                'core WEB integration still present')
+    return plan, nodes
+
+
+def certificate_cleanup_plan(output, state, host, cert_root, webroot, nginx_root, hook, mode=None):
     value = certificate_record_check(state, host, cert_root, webroot, nginx_root)
     require(hook == str(Path(cert_root) / 'renewal-hooks/deploy/telemt-web-manager'))
     # Certbot delete follows these explicit lineage paths. No defaults/foreign
@@ -1737,17 +1988,7 @@ def certificate_cleanup_plan(output, state, host, cert_root, webroot, nginx_root
         require(actual.is_relative_to(Path(cert_root,'archive',host)))
         safe_path(actual)
     require(re.search(r'^archive_dir\s*=\s*' + re.escape(str(Path(cert_root,'archive',host))) + r'\s*$', top, re.M))
-    nginx_plan(nginx_root, host, output, webroot)
-    plan = strict_json(output)
-    # Core WEB integration has already gone. Reinstallation would create either
-    # the legacy pair or the two include files plus HTTPS vhost; do not infer
-    # absence from a format-dependent edit count.
-    expected = {Path(nginx_root) / 'conf.d/telemt-web-manager.conf',
-                *(path for path, _ in nginx_stream_files(Nginx(nginx_root), host))}
-    require(all(not os.path.lexists(path) for path in expected)
-            and any(Path(edit['path']) == Path(nginx_root) / 'conf.d/telemt-web-manager.conf'
-                    and edit['old'] is None for edit in plan['edits']),
-            'core WEB integration still present')
+    plan, nodes = nginx_absence_plan(nginx_root, host, output, webroot, mode)
     paths = []
     if value['renewal_kind'] == 'webroot':
         root = Path(webroot)
@@ -1755,19 +1996,42 @@ def certificate_cleanup_plan(output, state, host, cert_root, webroot, nginx_root
                 and {p.name for p in (root / '.well-known').iterdir()} == {'acme-challenge'}
                 and not list((root / '.well-known/acme-challenge').iterdir()),
                 'ACME state is in use or changed')
-        paths += [webroot, str(Path(nginx_root,'conf.d/telemt-web-manager-acme.conf'))]
-    # This manager supports one owned lineage. Refuse explicit sharing of its
-    # lineage, webroot or hook by another renewal or Nginx configuration.
+        paths += [webroot, plan['acme']]
+    # Certbot removes the entire lineage, including older archive versions.
+    # Check directory boundaries both before and after following aliases.
+    cert_dirs = {base/kind/host for base in (Path(cert_root), Path('/etc/letsencrypt'))
+                 for kind in ('live', 'archive')}
+
+    def check_reference(path):
+        for ref in (path, path.resolve()):
+            require(not any(ref.is_relative_to(directory) for directory in cert_dirs),
+                    'certificate lineage shared / Сертификат или ключ используется другим сайтом или продлением')
+            require(not ref.is_relative_to(webroot),
+                    'ACME webroot shared / Каталог ACME используется другим сайтом или продлением')
+            require(ref != Path(hook), 'deploy hook shared / Другой сайт или продление использует deploy-hook')
+
     for path in Path(cert_root,'renewal').iterdir():
         if path.name == host+'.conf': continue
         safe_path(path)
-        text = path.read_text()
-        require(not any(token in text for token in (str(Path(cert_root,'live',host)), hook, str(webroot))))
-    parser = Nginx(nginx_root)
-    parser.read(Path(nginx_root,'nginx.conf'))
-    for text in parser.sources.values():
-        require(str(Path(cert_root,'live',host)) not in text
-                and f'/etc/letsencrypt/live/{host}/' not in text, 'lineage shared by another vhost')
+        # Other authenticators need not follow the TWPM renewal schema.
+        for line in path.read_text().splitlines():
+            if line.lstrip().startswith('#'): continue
+            for token in shlex.split(line.partition('=')[2], comments=True):
+                if not token.startswith('/'):
+                    token = token.partition('=')[2]
+                for arg in token.split(','):
+                    if arg.startswith('/'):
+                        check_reference(Path(arg))
+    acme = Path(plan['acme']) if value['renewal_kind'] == 'webroot' else None
+    for node in walk(nodes):
+        if node.path == acme:  # Exact bytes and inclusion already verified by acme_state.
+            continue
+        for arg in node.args[1:]:
+            if node.args[0].endswith(('_certificate', '_certificate_key')):
+                require('$' not in arg, 'variable certificate path / Путь к сертификату содержит переменную')
+                check_reference(Path(nginx_root)/arg)
+            elif arg.startswith('/'):
+                check_reference(Path(arg))
     paths.append(hook)
     account = dict(user=['','','0','0'])
     records = uninstall_objects(paths + [str(Path(state,'certificate.json'))], account)
@@ -2359,9 +2623,18 @@ def site_vhost_port(source):
     return int(ports[0])
 
 
-def site_bound_identity(config, data, nginx_root, directory=SITE_ROOT):
+def site_vhost_matches(source, host, digest, port, mode):
+    # Reconstruct the installed variant even if Nginx has since been upgraded.
+    direct = mode == 'direct'
+    return any(source == render_vhost(host,site_digest=digest,site_port=port,direct=direct,
+                                      server_http2=per_site,ipv6=ipv6)
+               for per_site in ((False,True) if direct else (False,))
+               for ipv6 in (False,True))
+
+
+def site_bound_identity(config, data, nginx_root, directory=SITE_ROOT, *, mode=None):
     c = read_config(config); host = managed_web_contract(c,data)[0]
-    vhost = Path(nginx_root)/'conf.d/telemt-web-manager.conf'; safe_path(vhost)
+    vhost = nginx_http_file(nginx_root); safe_path(vhost)
     source = vhost.read_text()
     if c['web']['vhosts'][0]['decoy']['mode'] == 'static_directory':
         require(source in (render_vhost(host),render_vhost(host,keepalive=False)),
@@ -2369,7 +2642,8 @@ def site_bound_identity(config, data, nginx_root, directory=SITE_ROOT):
         return None
     digest = site_identity(directory)
     origin_port = decoy_origin_port(c['web']['vhosts'][0]['decoy'])
-    require(source == render_vhost(host,site_digest=digest,site_port=origin_port),
+    modes = (mode,) if mode else ('stream','direct')
+    require(any(site_vhost_matches(source,host,digest,origin_port,m) for m in modes),
             'site ownership/hash differs')
     return digest
 
@@ -2439,7 +2713,7 @@ class UpdateProgress:
 # helper with the older parser APIs; bootstrap continues to install one pair.
 UPDATE_SCHEMA = 1
 UPSTREAM_REPOSITORY = dict(id=1125007401, full_name='telemt/telemt')
-UPDATE_MANAGER_VERSION = '1.3.6'
+UPDATE_MANAGER_VERSION = '2.0.0'
 BASELINE_VERSION = '3.5.16'
 BASELINE_COMMIT = '84e5b827a6619fb2e09ad3d09f253cdffe04bc2f'
 BASELINE_HASHES = {
@@ -3443,7 +3717,7 @@ class UpdateSystemd:
         upstream=config['upstreams'][0]
         socks=upstream['address'] if upstream['type']=='socks5' else ''
         with tempfile.TemporaryDirectory(prefix='twm-path-health-') as temporary:
-            update_run(['bash','-c','source "$1"; TMP=$2; DOMAIN=$3; SOCKS=$4; path_health',
+            update_run(['bash','-c','source "$1"; TMP=$2; DOMAIN=$3; SOCKS=$4; NGINX_MODE=$(helper nginx-mode "$NGINX_ROOT"); path_health',
                         'twm-path-health',str(manager),temporary,host,socks],timeout=120)
 
 
@@ -3493,7 +3767,7 @@ class UpdateEngine:
         present=update_gate_contract(layout,allow_absent=True)
         require(state['DropInPaths']==(str(layout.dropin) if present else ''))
         nginx=layout.path('/etc/nginx')
-        require(update_hash(nginx/'conf.d/telemt-web-manager.conf')['sha256']==manifest['nginx_sha256'])
+        require(update_hash(nginx_http_file(nginx))['sha256']==manifest['nginx_sha256'])
         site_bound_identity(layout.config,str(layout.data),nginx,layout.path(SITE_ROOT))
         with tempfile.TemporaryDirectory(prefix='twm-ownership-') as directory:
             output=Path(directory)/'nginx-plan.json'
@@ -3540,17 +3814,20 @@ class UpdateEngine:
         host=domain(manifest['domain'])
         if (self.layout.state/'certificate.json').exists(): paths['certificate-state']=self.layout.state/'certificate.json'
         nginx=self.layout.path('/etc/nginx')
-        paths['nginx-web-vhost']=nginx/'conf.d/telemt-web-manager.conf'
-        acme=nginx/'conf.d/telemt-web-manager-acme.conf'
+        paths['nginx-web-vhost']=nginx_http_file(nginx)
+        acme=nginx_http_file(nginx, True)
         if os.path.lexists(acme): paths['nginx-acme-vhost']=acme
-        parser=Nginx(nginx); streams=exact(parser.read(nginx/'nginx.conf'),'stream')
-        require(len(streams)==1)
-        if site_vhost_digest(parser.sources[paths['nginx-web-vhost']]):
+        parser=Nginx(nginx); nodes=parser.read(nginx/'nginx.conf')
+        mode=nginx_mode(parser,nodes)
+        if mode == 'direct' or site_vhost_digest(parser.sources[paths['nginx-web-vhost']]):
             values['origin-site'] = site_bound_identity(self.layout.config,str(self.layout.data),nginx,
-                                                       self.layout.path(SITE_ROOT))
+                                                       self.layout.path(SITE_ROOT),mode=mode)
         # Same exact fragments as reverse planning, without treating unrelated
         # topology/settings as an immutable manager-owned byte contract.
-        values.update(nginx_owned_stream(parser,host,streams[0])[0])
+        if mode == 'stream':
+            values.update(nginx_owned_stream(parser,host,exact(nodes,'stream')[0])[0])
+        else:
+            require(values['origin-site'], 'stream router missing for legacy vhost')
         for key,path in paths.items():
             safe_path(path); values[key]=update_hash(path,16*UPDATE_CHUNK)['sha256']
         if update_gate_contract(self.layout,allow_absent=True):
@@ -4673,19 +4950,30 @@ def main():
         require(len(args) == 1 or (args[1] == "stable" and not pre))
     elif command == "version-compare":
         print(version_compare(*args))
+    elif command == 'nginx-mode':
+        parser = Nginx(args[0])
+        print(nginx_mode(parser,parser.read(parser.root/'nginx.conf')))
+    elif command == 'nginx-file':
+        print(nginx_http_file(args[0], len(args) == 2))
     elif command == "nginx-plan":
         nginx_plan(*args[:4], manifest=args[4] if len(args) > 4 else None)
     elif command == 'nginx-site-plan':
-        require(len(args) in (5,6,7))
+        require(len(args) in (5,6,7,8))
         nginx_plan(*args[:4],site_digest=args[4],
                    site_port=int(args[5]) if len(args)>=6 else 18081,
-                   manifest=args[6] if len(args)==7 else None)
+                   manifest=args[6] if len(args)>=7 else None, ipv6=args[7:] == ["1"])
+    elif command == 'nginx-absence-plan':
+        nginx_absence_plan(*args)
+    elif command == 'nginx-listen-ports':
+        print(*sorted(nginx_listen_ports(args[0])))
     elif command == "nginx-uninstall-plan":
         nginx_plan(*args, uninstall=True)
     elif command == "nginx-keepalive-plan":
         nginx_keepalive_plan(*args)
     elif command == "acme-plan":
-        acme_plan(*args)
+        acme_plan(*args[:4],ipv6=args[4:] == ["1"])
+    elif command == "acme-marker":
+        print(acme_marker(args[0], args[1] == "1"), end="")
     elif command == "port80-config":
         port80_config(args[0])
     elif command == "config-info":
@@ -4695,7 +4983,7 @@ def main():
     elif command == "web-link-display":
         display_web_link(*args)
     elif command == "dns":
-        dns_check(Path(args[0]).read_text(), Path(args[1]).read_text(), args[2])
+        print(int(dns_check(Path(args[0]).read_text(), Path(args[1]).read_text(), args[2])))
     elif command == "domain":
         domain(args[0])
     elif command == "ipv4":

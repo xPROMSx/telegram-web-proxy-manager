@@ -37,7 +37,9 @@ Telemt, HTTPS ve siteyi elle yapılandırmak yerine proxy'yi tek bir terminal me
 TWPM'yi [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx), [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) ile birlikte veya başka bir desteklenen Nginx yapılandırmasıyla bağımsız olarak kullanabilirsiniz. Projeler aynı VPS'i paylaşırken kendi hizmetlerini, ayarlarını ve verilerini bağımsız biçimde yönetir.
 
 > [!IMPORTANT]
-> **Nginx önceden kurulmuş ve desteklenen bir stream/SNI düzeniyle yapılandırılmış olmalıdır.** TWPM, Nginx, 3X-UI veya Xray kurmaz. Kullanılmayan ayrı bir alan adı gerekir.
+> **v2.0.0 sürüm adayıdır.** Menü, onayınızla Ubuntu Nginx paketini kurmayı önerir. TWPM siteleri koruyarak 443 üzerinde doğrudan HTTPS veya mevcut SNI yönlendiricisinin iki etkin include dosyasını kullanır. Yayımlanan v1.3.6 için hazır SNI gerekir.
+>
+> Nginx 1.24 üzerinde doğrudan HTTPS, TWPM kaldırılana kadar aynı adresi paylaşan siteler için de HTTP/2’yi etkinleştirir. [Ayrıntılar](docs/OPERATIONS.md#direct-https).
 
 ## ✨ Özellikler
 
@@ -52,16 +54,14 @@ TWPM'yi [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx), [**
 
 ## 🚀 Hızlı başlangıç
 
-**Ubuntu 24.04 veya 26.04** yüklü bir **VPS**, **root** erişimi, desteklenen SNI yapılandırmasına sahip çalışan Nginx ve **ayrı bir alan adı veya alt alan adı** gerekir. DNS A kaydı VPS'in genel IPv4 adresine işaret etmelidir. HTTPS sertifikası için TCP/80, proxy bağlantıları için TCP/443 dışarıdan erişilebilir olmalıdır.
+Ubuntu 24.04 veya 26.04, root erişimi ve genel IPv4 için tek A kaydı bulunan boş bir alan adı gerekir. 2.0.0 sürümünde isteğe bağlı AAAA kayıtlarının tümü bu VPS üzerinde kullanılabilen genel IPv6 adreslerine yönelmelidir. 1.3.6 sürümü AAAA kaydı olmayan bir alan adı gerektirir. Sertifika için TCP/80 ve proxy için TCP/443 açık olmalıdır.
 
 > [!IMPORTANT]
 > Telegram proxy alan adı **başka bir yerde kullanılmıyor** olmalıdır. 3X-UI panelinin, REALITY'nin, Vision'ın veya mevcut başka bir Nginx sitesinin alan adını kullanmayın.
 
-**3X-UI AUTO NGINX zaten kuruluysa**, ana menüsünü açıp **4 — Telegram Web Proxy Manager** seçeneğini kullanın. Buradan TWPM'yi kurabilir veya mevcut kurulumu başlatabilirsiniz.
+1.x sürümünden geçerken proxy’yi menüden kaldırın, yöneticinin iki dosyasını ve iki başlatıcıyı doğrulayıp kaldırın ve yeniden kurun. DATA, gizli anahtar ve bağlantı taşınmaz. [1.x → 2.0](docs/OPERATIONS.md#switching-from-1x-to-20)
 
-**XRAY AUTO LITE zaten kuruluysa**, desteklenen bir Ubuntu sürümünde menüsünden **3 — Telegram Web Proxy Manager** seçeneğini kullanın.
-
-**Bağımsız kurulum için**, desteklenen Nginx bulunan VPS'te root olarak çalıştırın:
+AUTO (4) ve LITE (3) **v1.3.6** kurar. 2.0 için TWPM’yi doğrudan çalıştırın. Komut son kararlı sürümü kurar. 2.0 yayımlandığında **Install Telegram proxy** seçeneğini kullanın.
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/main/install.sh)
@@ -112,12 +112,12 @@ Her tasarımda farklı sayfalar, stiller ve görseller içeren **11 yerel dosya*
 
 **İki bağımsız proje, uyumlu bir altyapı.** [3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx), 3X-UI/Xray'i ve paylaşılan Nginx yapılandırmasını kurup yönetir. **Telegram Web Proxy Manager** desteklenen Nginx yönlendirmesini ve kendi alan adını kullanarak ayrı bir Telegram WEB proxy ekler.
 
-- **Önerilen kurulum sırası:** önce 3X-UI AUTO NGINX, sonra TWPM. Nginx'i ilk proje kurar; TWPM kurmaz.
+- İki projeyi birlikte kullanacaksanız önce AUTO veya LITE kurun. TWPM güvenlik duvarı kurallarını ve APT kaynaklarını korur.
 - **TCP/443 paylaşımı:** SNI yönlendirmesi, mevcut 3X-UI yollarını değiştirmeden hizmetlerin aynı VPS üzerinde çalışmasını sağlar.
 - **Bağımsız bakım:** TWPM kendi Telemt hizmetini, sitesini ve sertifikalarını yönetir; 3X-UI ayarlarının veya verilerinin kontrolünü devralmaz.
 - **Backup v3 uyumluluğu:** güncel 3X-UI AUTO NGINX, TWPM'nin standart yapılandırmalarını tanır. Ancak 3X-UI yedeği **Telemt'nin kendi verilerinin ayrı yedeğinin yerini tutmaz**.
 
-**Diğer Nginx yapılandırmaları da desteklenir**, ancak TWPM'nin tanıdığı stream/SNI düzenleriyle eşleşmelidir; bunlara ayrı `include` dosyaları kullanan bazı düzenler de dahildir. Yönetici rastgele Nginx yapılandırmalarını dönüştürmez; bilinmeyen veya çakışan düzenleri güvenli biçimde reddeder. [Teknik gereksinimler](docs/OPERATIONS.md#nginx-requirements).
+**SNI** · **Diğer Nginx yapılandırmaları da desteklenir**, ancak TWPM'nin tanıdığı stream/SNI düzenleriyle eşleşmelidir; bunlara ayrı `include` dosyaları kullanan bazı düzenler de dahildir. Yönetici rastgele Nginx yapılandırmalarını dönüştürmez; bilinmeyen veya çakışan düzenleri güvenli biçimde reddeder. [Teknik gereksinimler](docs/OPERATIONS.md#nginx-requirements).
 
 TWPM, uyumlu Nginx yapılandırması ve desteklenen bir Ubuntu sürümüyle [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) ile de çalışır.
 
@@ -138,7 +138,7 @@ Menüden kurulumun durumunu kontrol edebilir, gerektiğinde yapılandırmaları 
 
 - **İşletim sistemi:** Ubuntu 24.04 / 26.04, x86_64 veya ARM64; root ve systemd.
 - **Ağ:** ayrı alan adı veya alt alan adı, doğru DNS A kaydı ve gerekli TCP portlarına erişim.
-- **Nginx:** önceden mevcut, desteklenen stream/SNI yapılandırması. Yönetici Nginx, 3X-UI veya Xray kurmaz ve ana sistemin genel güvenlik duvarı politikasını yönetmez; Telemt kendi conntrack ve güvenlik duvarı mekanizmalarını kullanır.
+- **Nginx** · [v1.3.6 · SNI / v2.0.0 · HTTPS, SNI](docs/OPERATIONS.md#nginx-requirements)
 - **Telemt:** TWPM tarafından kurulur; yeni kurulumun doğrulanmış temel sürümü **3.5.16**'dır ve Universal Update ayrı çalışır.
 
 Proje desteklenen Ubuntu sürümlerinde, gerçek Nginx ve Telemt kontrolleri dahil otomatik ve entegrasyon testlerinden geçer. Standart dışı Nginx yapılandırmaları ayrıca uyumluluk kontrolü gerektirir. [Test kapsamı ve sınırları](docs/CI-COVERAGE.md).
