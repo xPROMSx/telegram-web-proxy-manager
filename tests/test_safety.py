@@ -224,6 +224,22 @@ class SafetyTests(unittest.TestCase):
 
 
 class ThreeXTopologyTests(unittest.TestCase):
+    def test_dual_stack_needs_existing_sni_ingress(self):
+        host='proxy.example.com'
+        root='/var/lib/telemt-web-manager-acme'
+        before=self.snapshot()
+        s.acme_plan(self.root,host,self.plan,root,ipv6=True)
+        edit=json.loads(self.plan.read_text())['edits'][0]
+        self.assertIn('listen [::]:80;',edit['content'])
+        self.assertEqual(Path(edit['path']).parent,self.root/'sites-enabled')
+        self.assertEqual(self.snapshot(),before)
+        self.stream.write_text(self.stream.read_text().replace('listen     [::]:443;',''))
+        before=self.snapshot()
+        with self.assertRaisesRegex(ValueError,'SNI'):
+            s.nginx_plan(self.root,host,self.plan,ipv6=True)
+        self.plan_nginx()
+        self.assertEqual(self.snapshot(),before)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -762,6 +778,27 @@ class SecurityTests(unittest.TestCase):
 
 
 class FreshInstallInputTests(unittest.TestCase):
+    def test_dns_local_ipv6(self):
+        ip = '203.0.113.10'
+        # Simulate assigned global addresses and the kernel bind, without host networking.
+        def query(*args, **kwargs):
+            return json.dumps([{'addr_info': [
+                dict(local='2001:4860::1'), dict(local='2001:4860::2'),
+                dict(local='2001:4860::3', deprecated=True), {}]}])
+        with patch.object(s.subprocess,'check_output',side_effect=query) as interfaces, \
+                patch.object(s.socket,'socket') as sock:
+            self.assertFalse(s.dns_check(ip, 'alias.example.com.', ip))
+            interfaces.assert_not_called()
+            good = 'alias.example.com.\n2001:4860:0::1\n2001:4860::2'
+            self.assertTrue(s.dns_check(ip, good, ip))
+            sock.return_value.__enter__.return_value.bind.assert_any_call(('2001:4860::1',0))
+            for answer in ('2001:4860::3','2001:4860::4',good+'\n2001:4860::4','::1','ff02::1'):
+                with self.subTest(answer=answer), self.assertRaisesRegex(ValueError,'AAAA'):
+                    s.dns_check(ip, answer, ip)
+            sock.return_value.__enter__.return_value.bind.side_effect=OSError
+            with self.assertRaisesRegex(ValueError,'AAAA'):
+                s.dns_check(ip, good, ip)
+
     def test_helper_domain_still_refuses_uppercase(self):
         result = subprocess.run([sys.executable, str(ROOT/'lib/safety.py'), 'domain',
                                  'Proxy.Example.com'], capture_output=True, timeout=5)

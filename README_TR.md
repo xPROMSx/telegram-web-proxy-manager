@@ -54,7 +54,7 @@ TWPM'yi [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx), [**
 
 ## 🚀 Hızlı başlangıç
 
-Ubuntu 24.04 veya 26.04, root erişimi ve genel IPv4 için tek A kaydı bulunan boş bir alan adı gerekir. AAAA kaydı olmamalıdır. Sertifika için TCP/80 ve proxy için TCP/443 açık olmalıdır.
+Ubuntu 24.04 veya 26.04, root erişimi ve genel IPv4 için tek A kaydı bulunan boş bir alan adı gerekir. 2.0.0 sürümünde isteğe bağlı AAAA kayıtlarının tümü bu VPS üzerinde kullanılabilen genel IPv6 adreslerine yönelmelidir. 1.3.6 sürümü AAAA kaydı olmayan bir alan adı gerektirir. Sertifika için TCP/80 ve proxy için TCP/443 açık olmalıdır.
 
 > [!IMPORTANT]
 > Telegram proxy alan adı **başka bir yerde kullanılmıyor** olmalıdır. 3X-UI panelinin, REALITY'nin, Vision'ın veya mevcut başka bir Nginx sitesinin alan adını kullanmayın.

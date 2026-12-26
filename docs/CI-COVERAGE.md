@@ -537,6 +537,12 @@ trust, HTTP-01 token serving and occupied 7444 exercise the stock site, an
 implicit default and an explicit default. A local HTTP echo service verifies
 the forwarded socket peer with spoofed input. The test compares neighbor
 responses and source bytes and checks for a harmless path marker in logs.
+Both images serve HTTP-01 and trusted HTTPS on IPv4 and IPv6 loopback,
+check HTTP/2 and the forwarded peer, and compare the neighboring and
+unknown host responses before and after installation and removal. The
+offline systemd guest uses simulated DNS selection with dual-stack Direct
+HTTPS on 26.04 and IPv4 on 24.04 for Check, Repair, Update and Uninstall.
+These checks do not prove external IPv6 routing or public ACME issuance.
 Both images exercise writes, `nginx -t` and reload with only the `conf.d`
 directory present. A TLS client offers `h2,http/1.1` for the neighbor and
 unknown name before, during and after TWPM, with and without HTTP/2 on the
@@ -655,8 +661,10 @@ remain required. No workflow, matrix, framework or dependency is added.
 `test_public_ip.py` exercises mixed/uppercase domain input through the real prompt
 and CLI; the helper domain validator still refuses uppercase. New classes in
 `test_safety.py` cover CNAME chains in both dig answers, one matching IPv4,
-distinct missing/multiple/mismatching IPv4 and AAAA refusals, and exactly two
-DNS queries. DNS transport is mocked. Nginx remnant tests retain refusal and
+distinct missing/multiple/mismatching IPv4 errors, usable global AAAA,
+mixed/foreign AAAA, unavailable binds and exactly two DNS queries.
+DNS, interface inventory and socket binding are simulated. AUTO and LITE
+fixtures test both compatible and missing IPv6 SNI listeners. Nginx remnant tests retain refusal and
 byte-identical fixtures while checking fixed bilingual reasons without secrets.
 Helper reasons remain hidden by the baseline CLI handler until the separate
 helper-refusal change is integrated; direct exception assertions prove the reasons.

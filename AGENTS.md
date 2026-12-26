@@ -126,6 +126,9 @@ Never switch a damaged integration to direct HTTPS. See OPERATIONS for the
 HTTP include order and default server contract. Direct removal verifies
 route absence independently of fresh default precedence. Preserve the exact
 installed HTTP/2 syntax and manifest digest across Nginx upgrades.
+Fresh AAAA validation and per-family default precedence follow OPERATIONS.
+Keep Telemt egress and local backends on IPv4. Verify the saved listeners
+and ACME marker without selecting a new profile from DNS during maintenance.
 
 ## Lifecycle and security boundaries
 

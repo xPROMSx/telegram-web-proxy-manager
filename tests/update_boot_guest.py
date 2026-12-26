@@ -272,7 +272,7 @@ download_candidate() { CANDIDATE="$TMP/candidate"; cp "$CANDIDATE_SOURCE" "$CAND
 # The function receives no args; bind only this already verified fixture path.
 dns_preflight() { helper domain "$DOMAIN"; helper ipv4 "$PUBLIC_IP"; }
 take_lock
-MENU_ACTION=${3:-0}
+MENU_ACTION=${3:-0} INCOMING_IPV6=${4:-0}
 install_manager
 check_manager
 '''
@@ -346,8 +346,10 @@ check_manager
     for path in (acme,acme/'.well-known',acme/'.well-known/acme-challenge'):
         path.mkdir()
         path.chmod(0o755)
-    s.update_write(acme/'.telemt-web-manager',(HOST+'\n').encode(),0o644)
-    s.acme_plan(nginx,HOST,plan,acme)
+    # Offline guest DNS is a fixture. Exercise both installed profiles across the matrix.
+    dual = 'VERSION_ID="26.04"' in Path('/etc/os-release').read_text()
+    s.update_write(acme/'.telemt-web-manager',s.acme_marker(HOST,dual).encode(),0o644)
+    s.acme_plan(nginx,HOST,plan,acme,ipv6=dual)
     for edit in s.update_json(plan.read_bytes())['edits']:
         s.update_write(Path(edit['path']),edit['content'].encode(),0o644)
     cert=Path('/etc/letsencrypt')
@@ -356,7 +358,7 @@ check_manager
     s.certificate_record_stage(layout.state/'certificate.json',HOST,cert,acme,nginx)
     hook=cert/'renewal-hooks/deploy/telemt-web-manager'
     s.update_run([str(hook)])
-    bash('acme_probe')
+    bash(f'INCOMING_IPV6={int(dual)} acme_probe')
     s.update_run(['systemctl','stop','nginx'])
     sites=nginx/'sites-enabled'
     local=sites/'local.conf'
@@ -370,8 +372,12 @@ check_manager
         neighbor.bind(('127.0.0.1',7444))
         neighbor.listen()
         # Answer only the stopped-service prompt in the existing Fresh harness.
-        cli([*install,'1'],600,b'y\n')
+        cli([*install,'1',str(int(dual))],600,b'y\n')
         verify_link()
+        if dual:
+            reply=s.update_run(['curl','--noproxy','*','-fsS','--max-time','5',
+                                '--resolve',HOST+':443:[::1]','https://'+HOST+'/'])
+            assert reply==(Path(s.SITE_ROOT)/'index.html').read_bytes()
         assert s.decoy_origin_port(s.read_config(layout.config)['web']['vhosts'][0]['decoy'])==18082
         direct=s.UpdateEngine()
         web=s.nginx_http_file(nginx)
@@ -381,7 +387,7 @@ check_manager
             # Swapping valid variants without its matching manifest must fail.
             manifest=layout.state/'manifest.json'
             saved=manifest.read_bytes()
-            legacy=s.render_vhost(HOST,site_digest=s.site_identity(Path(s.SITE_ROOT)),site_port=18082,direct=True)
+            legacy=s.render_vhost(HOST,site_digest=s.site_identity(Path(s.SITE_ROOT)),site_port=18082,direct=True,ipv6=dual)
             s.update_write(web,legacy.encode(),0o644)
             refused=subprocess.run(['bash',manager,'--check'],capture_output=True,timeout=240)
             assert refused.returncode and b'Nginx connection differs' in refused.stderr
@@ -430,7 +436,7 @@ check_manager
         for name in ('other.example.com','unknown.example.com'):
             assert neighbor_reply(name)==b'neighbor'
         s.certificate_record_check(layout.state,HOST,cert,acme,nginx)
-        bash('acme_probe')
+        bash(f'INCOMING_IPV6={int(dual)} acme_probe')
         assert neighbor.getsockname()[1]==7444
     print('TWM_DIRECT_HTTPS_OK real Nginx start, 18082, busy 7444, Telemt, Check, Repair, equal Update, Uninstall, later TLS default and HTTP-01',flush=True)
 

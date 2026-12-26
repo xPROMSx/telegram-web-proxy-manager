@@ -96,6 +96,31 @@ class IncludeTests(unittest.TestCase):
                 self.apply(self.plan(uninstall=True))
                 self.assertEqual(self.snapshot(), before)
 
+    def test_dual_stack_router_is_required_and_never_rewritten(self):
+        for profile in ('auto','both'):
+            with self.subTest(profile=profile):
+                if profile == 'auto':
+                    router=self.root/'stream-enabled/stream.conf'
+                else:
+                    self.lite_profile(profile)
+                    router=self.root/'xray-auto-lite-stream.inc'
+                v4=router.read_text().replace('listen [::]:443;', '')
+                router.write_text(v4)
+                def install():
+                    s.nginx_plan(self.root,self.host,self.output,site_digest='a'*64,ipv6=True)
+                with self.assertRaisesRegex(ValueError,'SNI'): install()
+                dual=v4.replace(' 443;', ' 443; listen [::]:443;', 1)
+                router.write_text(dual)
+                before=self.snapshot()
+                install()
+                self.apply(json.loads(self.output.read_text()))
+                self.assertEqual(self.plan()['edits'],[])
+                router.write_text(v4)
+                with self.assertRaisesRegex(ValueError,'SNI'): self.plan()
+                router.write_text(dual)
+                self.apply(self.plan(uninstall=True))
+                self.assertEqual(self.snapshot(),before)
+
     def test_lite_profiles_accept_packaged_localhost_acme_vhost(self):
         for profile in ('reality', 'xhttp', 'both'):
             with self.subTest(profile=profile):

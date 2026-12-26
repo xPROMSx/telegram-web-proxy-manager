@@ -142,6 +142,52 @@ class DirectHTTPS(unittest.TestCase):
         between.write_text('server { listen 80; server_name www.example.org; }')
         with self.assertRaisesRegex(ValueError,'listen 80'): self.web()
 
+    def test_ipv6_default_order_is_independent(self):
+        self.site.write_text('server { listen 80 default_server; listen 443 ssl default_server; }')
+        late=self.site.parent/'zzz-other.conf'
+        for address in ('[::]:80','[::]:443 ssl'):
+            late.write_text(f'server {{ listen {address}; }}')
+            self.web()
+            with self.assertRaisesRegex(ValueError,'default_server'):
+                self.web(ipv6=True)
+            late.write_text(f'server {{ listen {address} default_server; }}')
+            self.web(ipv6=True)
+        self.assertFalse(s.nginx_http_file(self.root).exists())
+
+    def test_dual_stack_retained_acme(self):
+        root=self.root/'acme'
+        (root/'.well-known/acme-challenge').mkdir(parents=True)
+        marker=root/'.telemt-web-manager'
+        marker.write_text(self.host+'\n')
+        s.acme_plan(self.root,self.host,self.plan,root)
+        self.apply(json.loads(self.plan.read_text()))
+        acme=s.nginx_http_file(self.root,True)
+        with self.assertRaisesRegex(ValueError,'AAAA'):
+            self.web(ipv6=True,acme_root=root)
+        acme.unlink()
+        s.acme_plan(self.root,self.host,self.plan,root,ipv6=True)
+        self.apply(json.loads(self.plan.read_text()))
+        saved=acme.read_text()
+        self.assertIn('listen [::]:80;',saved)
+        with self.assertRaises(ValueError): s.acme_state(self.root,self.host,root)
+        marker.write_text(s.acme_marker(self.host,True))
+        s.acme_state(self.root,self.host,root)
+        for per_server in (False,True):
+            with patch.object(s,'nginx_server_http2',return_value=per_server):
+                plan=self.web(ipv6=True,acme_root=root)
+            self.apply(plan)
+            web=Path(plan['vhost'])
+            source=web.read_text()
+            self.assertIn('listen [::]:443 ssl'+(';' if per_server else ' http2;'),source)
+            self.assertEqual(self.web(acme_root=root)['edits'],[])
+            web.write_text(source.replace('[::]:443','[::]:444'))
+            with self.assertRaises(ValueError): self.web(uninstall=True,acme_root=root)
+            web.write_text(source)
+            self.apply(self.web(uninstall=True,acme_root=root))
+            self.assertEqual(acme.read_text(),saved)
+        acme.write_text(s.render_acme(self.host,root))
+        with self.assertRaises(ValueError): s.acme_state(self.root,self.host,root)
+
     def test_reinstall_with_acme_in_earlier_include(self):
         sites=self.site.parent
         sites.rmdir()
@@ -342,15 +388,15 @@ def ubuntu_nginx():
             self.end_headers()
             self.wfile.write(self.headers['X-Forwarded-For'].encode())
         def log_message(self,*args): pass
-    def get(name, port, path='/'):
+    def get(name, port, path='/', address='127.0.0.1'):
         scheme = 'https' if port == 443 else 'http'
         return run('curl','--noproxy','*','-fsS','--max-time','2','--cacert',chain,
-                   '--resolve',f'{name}:{port}:127.0.0.1','-H','X-Forwarded-For: 192.0.2.2',
+                   '--resolve',f'{name}:{port}:{address}','-H','X-Forwarded-For: 192.0.2.2',
                    f'{scheme}://{name}{path}')
     tls=ssl.create_default_context(cafile=str(chain))
     tls.set_alpn_protocols(['h2','http/1.1'])
-    def alpn(name):
-        with socket.create_connection(('127.0.0.1',443),timeout=3) as sock:
+    def alpn(name,address='127.0.0.1'):
+        with socket.create_connection((address,443),timeout=3) as sock:
             with tls.wrap_socket(sock,server_hostname=name) as client:
                 return client.selected_alpn_protocol()
     def neighbor_alpn():
@@ -362,7 +408,7 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
         return subprocess.run(['bash','-c',code,'probe',chain,host],capture_output=True,timeout=10).returncode == 0
     Path('/tmp/index.html').write_bytes(b'127.0.0.1')
     def neighbors(ports):
-        return [get(name,port) for port in ports for name in ('other.example.com','unknown.example.com')]
+        return [get(name,port,address=address) for address in addresses for port in ports for name in ('other.example.com','unknown.example.com')]
     def wait(predicate):
         for _ in range(80):
             try:
@@ -391,20 +437,23 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
     token = webroot/'.well-known/acme-challenge/twpm'
     token.parent.mkdir(parents=True)
     token.write_text('token')
-    (webroot/'.telemt-web-manager').write_text(host+'\n')
     for module in (root/'modules-enabled').glob('*stream*'): module.unlink()
     with socket.socket() as busy, http.server.HTTPServer(('127.0.0.1',18080),Origin) as origin:
         busy.bind(('127.0.0.1',7444))
         busy.listen()
         threading.Thread(target=origin.serve_forever,daemon=True).start()
         protocols=[]
-        for default in ('stock','implicit','explicit','implicit80','http2','conf-only','split'):
+        for default in ('stock','implicit','explicit','implicit80','http2','dual','conf-only','split'):
+            dual = default == 'dual'
+            addresses = ('127.0.0.1','[::1]') if dual else ('127.0.0.1',)
+            (webroot/'.telemt-web-manager').write_text(s.acme_marker(host,dual))
             if default=='split':
                 (root/'conf.d/default.conf').write_text('server { listen 80; return 200 "original"; }')
             elif default != 'stock':
                 (root/'sites-enabled/default').unlink()
                 flag = ' default_server' if default == 'explicit' else ''
                 listen = '' if default=='implicit80' else f'listen 80{flag}; listen 443 ssl{flag}; '
+                if dual: listen += 'listen [::]:80; listen [::]:443 ssl; '
                 if default=='http2': listen='listen 80; listen 443 ssl http2; '
                 site=root/'sites-enabled/default'
                 if default=='conf-only':
@@ -422,15 +471,19 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
             try:
                 replies = neighbors(ports)
                 if 443 in ports: original = neighbor_alpn()
-                s.acme_plan(root,host,plan,webroot)
+                s.acme_plan(root,host,plan,webroot,ipv6=dual)
                 apply()
                 wait(lambda:get(host,80,'/.well-known/acme-challenge/twpm') == b'token')
                 s.acme_state(root,host,webroot)
                 assert not routed(), 'a neighbor with a trusted wildcard cert must not pass HTTPS readiness'
-                s.nginx_plan(root,host,plan,webroot,site_digest='a'*64)
+                s.nginx_plan(root,host,plan,webroot,site_digest='a'*64,ipv6=dual)
                 apply()
                 wait(routed)
                 assert alpn(host)=='h2'
+                if dual:
+                    assert alpn(host,'::1')=='h2'
+                    assert get(host,443,address='[::1]')==b'::1'
+                    assert get(host,80,'/.well-known/acme-challenge/twpm','[::1]')==b'token'
                 if 443 in ports: shared = neighbor_alpn()
                 assert get(host,443,'/inert-log-marker') == b'127.0.0.1'
                 assert neighbors(ports) == replies
@@ -447,6 +500,9 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
                 assert all(p.read_bytes()==raw for p,raw in before.items())
                 assert get(host,80,'/.well-known/acme-challenge/twpm') == b'token'
                 assert all(b'inert-log-marker' not in log.read_bytes() for log in Path('/var/log/nginx').glob('*.log'))
+                if dual:
+                    assert get(host,80,'/.well-known/acme-challenge/twpm','[::1]')==b'token'
+                    print('ok - IPv4 and IPv6 TLS, HTTP/2, HTTP-01, defaults and peer address',flush=True)
                 if default=='split':
                     sites=root/'sites-enabled'
                     sites.mkdir()

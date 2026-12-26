@@ -54,7 +54,7 @@ TWPM 可与 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx)�
 
 ## 🚀 快速开始
 
-需要 Ubuntu 24.04 或 26.04、root 权限以及未使用的域名。仅保留一条指向公网 IPv4 的 A 记录，不要添加 AAAA 记录。证书验证需要 TCP/80，代理需要 TCP/443。
+需要 Ubuntu 24.04 或 26.04、root 权限以及未使用的域名。仅保留一条指向公网 IPv4 的 A 记录。2.0.0 版支持可选的 AAAA 记录，每条记录都必须指向此 VPS 上可用的全球单播 IPv6 地址。1.3.6 版要求域名没有 AAAA 记录。证书验证需要 TCP/80，代理需要 TCP/443。
 
 > [!IMPORTANT]
 > Telegram 代理域名必须**尚未被使用**。不要复用 3X-UI 面板、REALITY、Vision 或现有 Nginx 网站的域名。

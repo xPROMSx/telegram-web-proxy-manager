@@ -264,10 +264,10 @@ runtime_refusals() {
         printf 'ok - runtime %s refusal: no deletion; DATA/static/Nginx/account/certificate intact; prior service restored\n' "$variation"
     done
 }
-for scenario in preserve-direct preserve-split-direct delete-direct delete-similar-direct failure-direct \
+for scenario in preserve-direct preserve-dual-direct preserve-split-direct delete-direct delete-similar-direct failure-direct \
     shared-direct shared-archive-direct shared-symlink-direct shared-webroot-direct shared-renewal-direct shared-variable-direct \
     runtime-churn-rollback-direct runtime-churn-reload-direct \
-    occupied-standalone change-domain-standalone change-domain-webroot preserve-standalone preserve-webroot preserve-legacy-http preserve-legacy-http-includes stopped expired delete delete-failure \
+    occupied-standalone change-domain-standalone change-domain-webroot preserve-standalone preserve-webroot preserve-dual-webroot preserve-legacy-http preserve-legacy-http-includes stopped expired delete delete-failure \
     failure-A failure-B failure-C failure-D failure-groupdel failure-legacy failure-live-uid signal legacy-preserve missing malformed schema vhost site-change site-extra stream unit dropin symlink mount account foreign-state foreign-lineage shared-files lock \
     runtime-churn runtime-churn-legacy runtime-churn-rollback runtime-refusals preserve-generation delete-generation failure-C-generation; do
     case_dir="$sandbox/$scenario"; mkdir "$case_dir"
@@ -293,6 +293,8 @@ for scenario in preserve-direct preserve-split-direct delete-direct delete-simil
     chmod 0755 "$case_dir/bin/telemt-web-manager"
     DOMAIN=proxy.example.com PUBLIC_IP=203.0.113.10 EMAIL=operator@example.com AGREE_TOS=1
     kind=webroot
+    INCOMING_IPV6=0
+    if [[ $scenario == preserve-dual-* || $scenario == runtime-churn-reload-direct ]]; then INCOMING_IPV6=1; fi
     if [[ $scenario == *-direct ]]; then
         mkdir -p "$NGINX_ROOT/conf.d"
         printf 'events {} http { include conf.d/*.conf; include sites-enabled/*; }\n' >"$NGINX_ROOT/nginx.conf"
@@ -545,7 +547,7 @@ DOC
                 grep -q '^Standalone Certbot renewal requires free TCP port 80' "$case_dir/uninstall.log"
             fi
             if [[ $kind == webroot ]]; then helper acme-state "$NGINX_ROOT" "$DOMAIN" "$ACME_ROOT"; fi
-            if [[ $scenario == preserve-direct ]]; then
+            if [[ $scenario == preserve-direct || $scenario == preserve-dual-direct ]]; then
                 mkdir "$TMP"
                 set +e
                 (set -Eeuo pipefail; trap cleanup EXIT; install_manager) >"$case_dir/default.log" 2>&1
@@ -566,6 +568,10 @@ DOC
                 cmp "$case_dir/before-cert" <(cert_snapshot)
                 helper runtime-contract "$CONFIG" "$DATA"
                 if [[ $scenario == preserve-*direct ]]; then cmp "$other" "$case_dir/neighbor"; fi
+                if [[ $scenario == preserve-dual-direct ]]; then
+                    grep -Fq 'listen [::]:443 ssl' "$NGINX_ROOT/sites-enabled/zz-telemt-web-manager.conf"
+                    grep -Fq 'listen [::]:80;' "$NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf"
+                fi
                 if [[ $scenario == preserve-split-direct ]]; then
                     [[ -f $NGINX_ROOT/sites-enabled/zz-telemt-web-manager.conf && ! -e $NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf ]]
                     cmp "$case_dir/retained-acme" "$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf"

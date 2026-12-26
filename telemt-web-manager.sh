@@ -38,7 +38,7 @@ LOCK=/run/lock/telemt-web-manager.lock
 TMP='' BACKUP='' DOMAIN='' PUBLIC_IP='' SOCKS='' CANDIDATE='' ACCOUNT_ID=''
 ARMED=0 INSTALLING=0 NGINX_CHANGED=0 UNINSTALLING=0
 CONFIRM_UNINSTALL=0 DELETE_CERTIFICATE=0 CERT_CLEANUP_RUNNING=0 UNINSTALL_ENABLED='' UNINSTALL_ACTIVE=''
-CERT_ONLY=0 NGINX_ONLY=0 PLAN_MODE=web NGINX_MODE=stream
+CERT_ONLY=0 NGINX_ONLY=0 PLAN_MODE=web NGINX_MODE=stream INCOMING_IPV6=0
 FRESH_JOURNAL='' FRESH_SERVICE_ATTEMPTED=0 FRESH_GATE_CREATED=0
 INTERACTIVE_INSTALL=0 MENU_ACTION=0
 SITE_ROOT=/var/www/telemt-web-manager SITE_DIGEST='' SITE_PORT=18081 FRESH_SITE=0
@@ -538,7 +538,7 @@ dns_preflight() {
         ui_die 'DNS A query failed before installation' 'Не удалось выполнить запрос DNS A; установка не запускалась'
     dig +time=3 +tries=1 +short AAAA "$DOMAIN" >"$TMP/dns-aaaa" 2>"$TMP/dns-aaaa.stderr" ||
         ui_die 'DNS AAAA query failed before installation' 'Не удалось выполнить запрос DNS AAAA; установка не запускалась'
-    helper dns "$TMP/dns-a" "$TMP/dns-aaaa" "$PUBLIC_IP" || ui_die 'DNS A/AAAA validation failed before installation' 'Проверка DNS A/AAAA не пройдена; установка не запускалась'
+    INCOMING_IPV6=$(helper dns "$TMP/dns-a" "$TMP/dns-aaaa" "$PUBLIC_IP") || ui_die 'DNS A/AAAA validation failed before installation' 'Проверка DNS A/AAAA не пройдена; установка не запускалась'
 }
 
 refuse_install_remnants() {
@@ -788,11 +788,11 @@ build_nginx_plan() {
     if [[ $PLAN_MODE == uninstall ]]; then
         helper nginx-uninstall-plan "$NGINX_ROOT" "$DOMAIN" "$1" "$ACME_ROOT" || status=$?
     elif [[ $PLAN_MODE == acme ]]; then
-        helper acme-plan "$NGINX_ROOT" "$DOMAIN" "$1" "$ACME_ROOT" || status=$?
+        helper acme-plan "$NGINX_ROOT" "$DOMAIN" "$1" "$ACME_ROOT" "$INCOMING_IPV6" || status=$?
     elif [[ $PLAN_MODE == keepalive ]]; then
         helper nginx-keepalive-plan "$NGINX_ROOT" "$DOMAIN" "$1" "$ACME_ROOT" "$STATE/manifest.json" || status=$?
     elif [[ -n $SITE_DIGEST ]]; then
-        helper nginx-site-plan "$NGINX_ROOT" "$DOMAIN" "$1" "$ACME_ROOT" "$SITE_DIGEST" "$SITE_PORT" "$STATE/manifest.json" || status=$?
+        helper nginx-site-plan "$NGINX_ROOT" "$DOMAIN" "$1" "$ACME_ROOT" "$SITE_DIGEST" "$SITE_PORT" "$STATE/manifest.json" "$INCOMING_IPV6" || status=$?
     else
         helper nginx-plan "$NGINX_ROOT" "$DOMAIN" "$1" "$ACME_ROOT" "$STATE/manifest.json" || status=$?
     fi
@@ -1036,18 +1036,25 @@ nginx_port_owned() {
 }
 
 acme_probe() {
-    local token file content attempt code=1
+    local token file content attempt code=1 address
+    local -a addresses=(127.0.0.1)
+    if (( INCOMING_IPV6 )); then addresses+=('[::1]'); fi
     token=$(openssl rand -hex 16)
     file="$ACME_ROOT/.well-known/acme-challenge/twm-$token"
     if (( CERT_ONLY )); then track_file "$file" || return 1; else helper safe-path "$file" || return 1; fi
     printf '%s' "$token" >"$file"; chmod 0644 "$file"
     # Reload signals Nginx asynchronously: wait only for this HTTP-01 token.
     for ((attempt=0; attempt<10; attempt++)); do
-        if content=$(curl --noproxy '*' --proto '=http' -fsS --connect-timeout 1 --max-time 2 \
-            --resolve "$DOMAIN:80:127.0.0.1" "http://$DOMAIN/.well-known/acme-challenge/twm-$token" 2>/dev/null) &&
-            [[ $content == "$token" ]]; then
-            code=0; break
-        fi
+        code=0
+        for address in "${addresses[@]}"; do
+            if ! content=$(curl --noproxy '*' --proto '=http' -fsS --connect-timeout 1 --max-time 2 \
+                --resolve "$DOMAIN:80:$address" "http://$DOMAIN/.well-known/acme-challenge/twm-$token" 2>/dev/null) ||
+                [[ $content != "$token" ]]; then
+                code=1
+                break
+            fi
+        done
+        if (( ! code )); then break; fi
         if (( attempt < 9 )); then sleep 0.5; fi
     done
     rm -f -- "$file"
@@ -1081,7 +1088,7 @@ issue_webroot_certificate() (
             [[ -z $unexpected ]]; then
             :
         else
-            [[ -f $ACME_ROOT/.telemt-web-manager && $(cat "$ACME_ROOT/.telemt-web-manager") == "$DOMAIN" ]] || ui_die 'Unmanaged ACME webroot' 'Принадлежность ACME webroot менеджеру не подтверждена; операция остановлена'
+            [[ -f $ACME_ROOT/.telemt-web-manager && $(cat "$ACME_ROOT/.telemt-web-manager") == "$(helper acme-marker "$DOMAIN" "$INCOMING_IPV6")" ]] || ui_die 'Unmanaged ACME webroot' 'Принадлежность ACME webroot менеджеру не подтверждена; операция остановлена'
             helper safe-path "$ACME_ROOT/.telemt-web-manager" || ui_die 'Unsafe ACME marker' 'Небезопасный маркер ACME; операция остановлена'
         fi
     fi
@@ -1104,7 +1111,7 @@ issue_webroot_certificate() (
     if (( signal )); then exit "$signal"; fi
     if [[ ! -e $ACME_ROOT/.telemt-web-manager ]]; then
         track_file "$ACME_ROOT/.telemt-web-manager"
-        printf '%s\n' "$DOMAIN" >"$ACME_ROOT/.telemt-web-manager"
+        helper acme-marker "$DOMAIN" "$INCOMING_IPV6" >"$ACME_ROOT/.telemt-web-manager"
         chmod 0644 "$ACME_ROOT/.telemt-web-manager"
     fi
     apply_nginx

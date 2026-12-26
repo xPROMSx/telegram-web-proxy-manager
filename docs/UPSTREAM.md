@@ -298,8 +298,9 @@ For occupied port 80, the manager verifies sockets belong to the active Nginx
 master or its workers, with matching executable, and parses the recognized stream
 and HTTP trees. Only exact names and recognized redirect-only port-80 servers
 are automated; unknown HTTP routing, wildcard/regex names, flags and conflicting
-FQDNs require manual review. The new ACME vhost is IPv4-only; existing IPv6 listeners
-are preserved, and WEB DNS AAAA remains refused.
+FQDNs require manual review. The 1.x ACME vhost is IPv4-only. The 2.0 candidate
+also serves HTTP-01 over IPv6 for [verified local AAAA records](OPERATIONS.md#direct-https).
+Existing router listeners remain unchanged.
 
 According to the official [Certbot webroot guide](https://eff-certbot.readthedocs.io/en/stable/using.html#webroot),
 the authenticator writes challenge files below `.well-known/acme-challenge` and

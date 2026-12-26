@@ -60,7 +60,19 @@ stays there when `sites-enabled` becomes available. On reinstall,
 can remain the implicit default. A later `zzz-other.conf` would lose that
 position. If the new include would take precedence,
 review the existing site's default_server setting before retrying.
-Use a free hostname with one public IPv4 A record and no AAAA.
+Use a free hostname with one A record for the public IPv4 of the VPS.
+Only Fresh Install checks DNS. In 2.0, AAAA is optional. Every returned IPv6
+must be global unicast, assigned to a usable interface on this VPS and
+available for a local socket bind. An address in the same subnet alone
+does not qualify. Check the provider assignment, `ip -6 addr` and DNS if
+these differ. TWPM never assigns addresses or changes DNS or firewall rules.
+Allow TCP/80 and TCP/443 for every published family.
+
+When AAAA is present, the direct HTTPS site also listens on `[::]:443`
+and the HTTP-01 site on `[::]:80`. The first or explicit default is
+preserved independently per family and port. Nginx still connects to
+Telemt and the cover origin on IPv4 loopback. Existing installations keep
+their exact templates. DNS changes do not migrate a running installation.
 Foreign listeners, ambiguous name matching, and broken SNI integration require
 manual review. A server name is checked if any of its listeners uses 80 or
 443, including `*:80` and `*:443 ssl`. A server without a listen directive
@@ -196,8 +208,10 @@ private ports and partial stream integration are not automatically
 configured. The standard explicit `-c /etc/nginx/nginx.conf` launch is supported,
 as is the default launch without `-c`; the master process, compile-time config
 path and port 443 ownership must still match. Unknown setups are not converted
-into this example. Existing `[::]:443` is preserved; IPv6 Telemt egress and a new
-WEB-domain AAAA record are not enabled automatically.
+into this example. A domain with AAAA requires an existing `[::]:443`
+on the same SNI router. The owned vhost records that requirement under
+its manifest digest. The loopback PROXY listener stays on 7444.
+Telemt egress remains IPv4. TWPM leaves the router's sockets unchanged.
 
 The frontend trusts PROXY only from loopback, sends one canonical X-Forwarded-For
 over HTTP/1.1, disables buffering/retries and uses 90-second timeouts. Public HTTP/2
@@ -256,19 +270,26 @@ executing another server's body. This includes the HTTP/80 output of
 3X-UI `setup_acme_http()` at `994414f54322712ba30fc03af21bee0a2c2c4f5f`.
 The complete configuration still must pass real `nginx -t`, reload and the
 HTTP-01 token probe; accepting a plan does not certify foreign body syntax.
-Telemt keeps its own `/var/lib/telemt-web-manager-acme` webroot, marker and exact
-`telemt-web-manager-acme.conf`; it never modifies the external `/var/www/acme`.
+TWPM uses its own `/var/lib/telemt-web-manager-acme` webroot. The marker
+contains the hostname on the first line. Dual-stack webroots have a second
+line, `ipv6`, to detect a replaced ACME template even after Uninstall
+removes the deployment manifest. IPv4 markers stay unchanged. For dual-stack
+HTTP-01, the last available standard HTTP include also applies to SNI
+installations. Retained sites stay in place. A saved IPv4-only webroot
+cannot validate a new AAAA. Review the renewal configuration before retrying.
+TWPM leaves the external `/var/www/acme` untouched.
 Port-80 runtime/config disagreement also causes refusal, preventing pending
 Nginx configuration from invalidating a standalone renewal strategy.
 
 After backup, a separate managed vhost serves `/.well-known/acme-challenge/`
 from a root-owned webroot; other requests get 404. `nginx -t` and reload precede
-a local challenge-file probe. Because reload is asynchronous, the probe tries up
+a local challenge-file probe on 127.0.0.1 and, for dual stack, ::1.
+Because reload is asynchronous, the probe tries up
 to ten times, with a 2-second request timeout and 0.5 seconds between failures
-(a normal reload needs one or two tries; at most 24.5 seconds of requests and
-pauses if Nginx does not answer at all, plus execution overhead). Each try
-requires the exact token through the requested domain's Host on local HTTP/80;
-exhaustion refuses issuance with the ACME-specific error.
+(at most 24.5 seconds for one family or 44.5 seconds for two, plus
+execution overhead). Each try requires the exact token through the
+requested domain's Host on local HTTP/80 for each configured family.
+Probe exhaustion refuses issuance with the ACME-specific error.
 Certbot runs `certonly --webroot --webroot-path` and records renewal settings.
 TWPM then checks the certificate and renewal contracts. On failure or signal,
 the ACME transaction restores tracked files, validates and reloads the previous
@@ -340,7 +361,7 @@ Recovery is deliberately a root administrator decision:
    and the original manager backup/ACME plan. Do not alter an unrelated lineage.
 3. If the original manager contract is proven, restore its exact ACME vhost from
    the reviewed plan, its root-owned webroot/challenge directories and domain
-   marker. The rendered vhost must equal `render_acme(DOMAIN, ACME_ROOT)`, with
+   marker. The vhost must match the corresponding `render_acme` template with
    exactly one HTTP include. A backup snapshot taken before creation might not
    contain the new file; the ACME plan records its desired content.
 4. Run `nginx -t`, reload and verify local and external HTTP-01 challenge serving.

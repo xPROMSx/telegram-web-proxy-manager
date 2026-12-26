@@ -54,7 +54,7 @@ Use TWPM alongside [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-
 
 ## 🚀 Quick start
 
-Use Ubuntu 24.04 or 26.04 with root access and an unused domain with one A record pointing to the public IPv4 and no AAAA. Allow TCP/80 for certificates and TCP/443 for the proxy.
+Use Ubuntu 24.04 or 26.04 with root access and an unused domain with one A record pointing to the public IPv4. In 2.0.0, optional AAAA records must all point to usable global IPv6 addresses on this VPS. Version 1.3.6 requires a domain without AAAA. Allow TCP/80 for certificates and TCP/443 for the proxy.
 
 > [!IMPORTANT]
 > The Telegram proxy's domain must be **unused**. Do not reuse a 3X-UI panel, REALITY, Vision, or existing Nginx website domain.
