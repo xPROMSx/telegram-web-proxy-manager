@@ -565,7 +565,13 @@ activation, rollback and crash recovery, simulated releases and services.
 `uninstall.sh` also verifies direct retry after failed HTTP-01 and HTTPS
 probes, and reinstallation without reissuance. It runs the real Bash
 `uninstall_final` with simulated services, late TLS sites, real local Certbot
-deletion and a shared-lineage refusal. Faults during the first reload and
+deletion and a separate similarly named lineage. The shared-resource cases
+assert zero deletions for live and archive paths, symlinks, a shared webroot,
+an indirect renewal hook and a variable certificate path. The split-directory
+case retains ACME in `conf.d` and reuses the certificate when `sites-enabled`
+appears. Both Ubuntu images also verify real TLS replies for the neighbor
+and an unknown name, with earlier and later implicit defaults and an explicit
+default. Faults during the first reload and
 after file removal exercise stopped DATA, rollback, menu reentry and retry.
 Fresh harnesses expose the two current extension points on private copies of
 historical routers. Parser and reverse-plan tests retain original inline cases.

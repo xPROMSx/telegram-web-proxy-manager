@@ -81,7 +81,8 @@ class DirectHTTPS(unittest.TestCase):
 
     def test_absence_requires_both_paths_and_no_active_route(self):
         def absent(mode='direct'):
-            return s.nginx_absence_plan(self.root,self.host,self.plan,'/var/lib/telemt-web-manager-acme',mode)
+            plan,_=s.nginx_absence_plan(self.root,self.host,self.plan,'/var/lib/telemt-web-manager-acme',mode)
+            return plan
         plan=self.web()
         self.apply(plan)
         web=Path(plan['vhost'])
@@ -132,6 +133,40 @@ class DirectHTTPS(unittest.TestCase):
     def test_foreign_default_after_include_must_survive(self):
         self.main.write_text('events {} http { include conf.d/*.conf; server { listen 80; } }')
         with self.assertRaisesRegex(ValueError,'default_server'): self.web()
+
+    def test_default_order_is_per_port(self):
+        # This file sorts after the new ACME site but before the HTTPS site.
+        between=self.site.parent/'zz-telemt-web-manager-b.conf'
+        between.write_text('server { listen 443 ssl; server_name www.example.org; }')
+        self.assertEqual(len(self.web()['edits']),1)
+        between.write_text('server { listen 80; server_name www.example.org; }')
+        with self.assertRaisesRegex(ValueError,'listen 80'): self.web()
+
+    def test_reinstall_with_acme_in_earlier_include(self):
+        sites=self.site.parent
+        sites.rmdir()
+        s.acme_plan(self.root,self.host,self.plan,'/var/lib/telemt-web-manager-acme')
+        self.apply(json.loads(self.plan.read_text()))
+        self.apply(self.web())
+        self.apply(self.web(uninstall=True))
+        acme=self.root/'conf.d/telemt-web-manager-acme.conf'
+        saved=acme.read_bytes()
+        sites.mkdir()
+        neighbor=sites/'www.example.org.conf'
+        neighbor.write_text('server { listen 443 ssl; server_name www.example.org; }')
+        plan=self.web()
+        web=sites/'zz-telemt-web-manager.conf'
+        self.assertEqual([e['path'] for e in plan['edits']],[str(web)])
+        self.apply(plan)
+        http=s.exact(s.Nginx(self.root).read(self.main),'http')[0]
+        self.assertEqual([n.path for n in s.exact(http.children,'server')],[acme,neighbor,web,web])
+        self.apply(self.web(uninstall=True))
+        late=neighbor.rename(sites/'zzz-other.conf')
+        with self.assertRaisesRegex(ValueError,'listen 443'): self.web()
+        self.assertFalse(web.exists())
+        late.write_text('server { listen 443 ssl default_server; server_name www.example.org; }')
+        self.apply(self.web())
+        self.assertEqual(acme.read_bytes(),saved)
 
     def test_local_names_and_wildcard_sockets(self):
         local = 'server { listen 127.0.0.1:8080; server_name *.example.net; }'
@@ -300,7 +335,7 @@ def ubuntu_nginx():
     def run(*args):
         return subprocess.run(args, capture_output=True, check=True,timeout=15).stdout
     run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','2','-subj','/CN='+host,
-        '-addext', 'subjectAltName=DNS:*.example.com','-keyout',key,'-out',chain)
+        '-addext', 'subjectAltName=DNS:*.example.com,DNS:www.example.org','-keyout',key,'-out',chain)
     class Origin(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
@@ -340,6 +375,8 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
             if edit['content'] is None: s.planned_unlink(plan,edit['path'])
             else:
                 with open(edit['path'],'x') as output: output.write(edit['content'])
+        reload_nginx()
+    def reload_nginx():
         run('nginx','-t')
         # A response from a new worker does not mean all the old workers
         # stopped accepting TLS connections. Sample ALPN after the handover.
@@ -361,8 +398,10 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
         busy.listen()
         threading.Thread(target=origin.serve_forever,daemon=True).start()
         protocols=[]
-        for default in ('stock','implicit','explicit','implicit80','http2','conf-only'):
-            if default != 'stock':
+        for default in ('stock','implicit','explicit','implicit80','http2','conf-only','split'):
+            if default=='split':
+                (root/'conf.d/default.conf').write_text('server { listen 80; return 200 "original"; }')
+            elif default != 'stock':
                 (root/'sites-enabled/default').unlink()
                 flag = ' default_server' if default == 'explicit' else ''
                 listen = '' if default=='implicit80' else f'listen 80{flag}; listen 443 ssl{flag}; '
@@ -374,7 +413,7 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
                 site.write_text(
                     f'server {{ {listen}server_name other.example.com; '
                     f'ssl_certificate {chain}; ssl_certificate_key {key}; return 200 "neighbor"; }}')
-            ports = (80,) if default in ('stock','implicit80') else (80,443)
+            ports = (80,) if default in ('stock','implicit80','split') else (80,443)
             # Even with inherited RealIP trust, the proxy must use the TCP peer.
             (root/'conf.d/real-ip.conf').write_text('set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For;')
             before = {p:p.read_bytes() for p in root.rglob('*') if p.is_file()}
@@ -408,6 +447,41 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
                 assert all(p.read_bytes()==raw for p,raw in before.items())
                 assert get(host,80,'/.well-known/acme-challenge/twpm') == b'token'
                 assert all(b'inert-log-marker' not in log.read_bytes() for log in Path('/var/log/nginx').glob('*.log'))
+                if default=='split':
+                    sites=root/'sites-enabled'
+                    sites.mkdir()
+                    acme=root/'conf.d/telemt-web-manager-acme.conf'
+                    saved=acme.read_bytes()
+                    for filename,flag in (('www.example.org.conf',''),('zzz-other.conf',''),
+                                          ('zzz-other.conf',' default_server')):
+                        neighbor=sites/filename
+                        body=(f'server {{ listen 443 ssl{flag}; server_name www.example.org; '
+                              f'ssl_certificate {chain}; ssl_certificate_key {key}; return 200 "neighbor"; }}')
+                        neighbor.write_text(body)
+                        reload_nginx()
+                        def check_neighbor():
+                            assert neighbor.read_text()==body and acme.read_bytes()==saved
+                            assert get('www.example.org',443)==get('unknown.example.com',443)==b'neighbor'
+                            assert get(host,80,'/.well-known/acme-challenge/twpm')==b'token'
+                        check_neighbor()
+                        if filename=='zzz-other.conf' and not flag:
+                            try:
+                                s.nginx_plan(root,host,plan,webroot,site_digest='a'*64)
+                            except s.SafetyRefusal as refusal:
+                                assert 'default_server' in str(refusal)
+                            else:
+                                raise AssertionError('reinstall would replace the implicit default')
+                            assert list(sites.iterdir())==[neighbor]
+                        else:
+                            s.nginx_plan(root,host,plan,webroot,site_digest='a'*64)
+                            apply()
+                            assert routed() and alpn(host)=='h2'
+                            check_neighbor()
+                            s.nginx_plan(root,host,plan,webroot,uninstall=True)
+                            apply()
+                        check_neighbor()
+                        neighbor.unlink()
+                    print('ok - retained ACME in conf.d, HTTPS in sites-enabled, known and unknown names',flush=True)
             finally:
                 run('nginx','-s','quit')
                 wait(lambda:not Path('/run/nginx.pid').exists())

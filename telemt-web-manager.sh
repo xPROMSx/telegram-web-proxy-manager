@@ -1578,11 +1578,15 @@ delete_managed_certificate() {
     helper certificate-record-check "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT" || return 1
     validate_certificate identity
     renewal_deploy_hook_contract
+    nginx_test || return 1
+    if ! helper certificate-cleanup-plan "$TMP/certificate-cleanup.json" "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT" "$RENEW_HOOK" "$NGINX_MODE"; then
+        ui_warn 'Certificate, key and renewal preserved. Review shared paths before trying certificate cleanup again.' \
+            'Сертификат, ключ и продление сохранены. Проверьте общие пути перед повторной очисткой сертификата.' >&2
+        return 1
+    fi
     # Verify the installed Certbot exposes this bounded deletion interface.
     certbot delete --help >"$TMP/certbot-delete-help" 2>&1 || return 1
     grep -q -- '--cert-name' "$TMP/certbot-delete-help" || return 1
-    nginx_test || return 1
-    helper certificate-cleanup-plan "$TMP/certificate-cleanup.json" "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT" "$RENEW_HOOK" "$NGINX_MODE" || return 1
     cp "$TMP/certificate-cleanup.json" "$BACKUP/certificate-cleanup.json" || return 1
     local acme
     acme=$(helper nginx-file "$NGINX_ROOT" acme) || return 1

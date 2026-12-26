@@ -9,6 +9,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -816,14 +817,15 @@ def direct_http_plan(parser, http, host, webroot, installed, uninstall, digest, 
     acme = nginx_http_file(parser.root, True, target=target)
     nginx_web_backend(http, web)
     servers = exact(http.children, 'server')
-    earlier = set()
+    # Entries before this include precede any new file. Within it, compare
+    # against the file for the affected port, even if its peer lives elsewhere.
+    earlier = {}
     for node in http.children:
         if includes and node is includes[-1]:
             for path, children in parser.included[id(node)]:
-                if path.name < min(web.name, acme.name):
-                    earlier.update(id(n) for n in expand(children))
+                earlier.update((id(n),path.name) for n in expand(children))
             break
-        earlier.update(id(n) for n in expand([node]))
+        earlier.update((id(n),'') for n in expand([node]))
     defaults = {}
     for server in servers:
         if server.path in (web, acme):
@@ -867,7 +869,7 @@ def direct_http_plan(parser, http, host, webroot, installed, uninstall, digest, 
     for number, first in defaults.items():
         path = web if number == 443 else acme
         if not absent and not path.exists():
-            require(first is None or id(first) in earlier,
+            require(first is None or (id(first) in earlier and earlier[id(first)] < path.name),
                     f'New listen {number} would replace the implicit default. Sites unchanged. Set default_server on the existing site. / '
                     f'Изменился бы сайт по умолчанию на {number}. Сайты сохранены. Укажите default_server для действующего сайта.')
     if acme.exists():
@@ -925,6 +927,7 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
         edits,web,acme = direct_http_plan(parser,https[0],host,acme_root,installed,uninstall,
                                           site_digest,site_port,acme_only,absent)
         save_nginx_plan(parser,output,edits,'direct',web,acme)
+        if absent: return nodes
         return {} if uninstall else None
     stream, http = streams[0], https[0]
     require(all(n.args[0] in ("map", "upstream", "server", "map_hash_bucket_size", "limit_conn_zone")
@@ -1120,6 +1123,7 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
             edits[path] = content
         edits[vhost] = None
     save_nginx_plan(parser,output,edits,'stream',vhost,acme)
+    if absent: return nodes
     if uninstall: return managed
 
 
@@ -1895,7 +1899,7 @@ def planned_unlink(plan, path):
 
 
 def nginx_absence_plan(nginx_root, host, output, webroot, mode=None):
-    nginx_plan(nginx_root, host, output, webroot, absent=True)
+    nodes = nginx_plan(nginx_root, host, output, webroot, absent=True)
     plan = strict_json(output)
     require(mode is None or plan['mode'] == mode, 'Nginx mode changed / Изменился режим Nginx')
     if plan['mode'] == 'stream':
@@ -1904,7 +1908,7 @@ def nginx_absence_plan(nginx_root, host, output, webroot, mode=None):
         require(all(not os.path.lexists(path) for path in expected)
                 and any(edit['path'] == plan['vhost'] and edit['old'] is None for edit in plan['edits']),
                 'core WEB integration still present')
-    return plan
+    return plan, nodes
 
 
 def certificate_cleanup_plan(output, state, host, cert_root, webroot, nginx_root, hook, mode=None):
@@ -1921,7 +1925,7 @@ def certificate_cleanup_plan(output, state, host, cert_root, webroot, nginx_root
         require(actual.is_relative_to(Path(cert_root,'archive',host)))
         safe_path(actual)
     require(re.search(r'^archive_dir\s*=\s*' + re.escape(str(Path(cert_root,'archive',host))) + r'\s*$', top, re.M))
-    plan = nginx_absence_plan(nginx_root, host, output, webroot, mode)
+    plan, nodes = nginx_absence_plan(nginx_root, host, output, webroot, mode)
     paths = []
     if value['renewal_kind'] == 'webroot':
         root = Path(webroot)
@@ -1929,19 +1933,42 @@ def certificate_cleanup_plan(output, state, host, cert_root, webroot, nginx_root
                 and {p.name for p in (root / '.well-known').iterdir()} == {'acme-challenge'}
                 and not list((root / '.well-known/acme-challenge').iterdir()),
                 'ACME state is in use or changed')
-        paths += [webroot, str(nginx_http_file(nginx_root, True))]
-    # This manager supports one owned lineage. Refuse explicit sharing of its
-    # lineage, webroot or hook by another renewal or Nginx configuration.
+        paths += [webroot, plan['acme']]
+    # Certbot removes the entire lineage, including older archive versions.
+    # Check directory boundaries both before and after following aliases.
+    cert_dirs = {base/kind/host for base in (Path(cert_root), Path('/etc/letsencrypt'))
+                 for kind in ('live', 'archive')}
+
+    def check_reference(path):
+        for ref in (path, path.resolve()):
+            require(not any(ref.is_relative_to(directory) for directory in cert_dirs),
+                    'certificate lineage shared / Сертификат или ключ используется другим сайтом или продлением')
+            require(not ref.is_relative_to(webroot),
+                    'ACME webroot shared / Каталог ACME используется другим сайтом или продлением')
+            require(ref != Path(hook), 'deploy hook shared / Другой сайт или продление использует deploy-hook')
+
     for path in Path(cert_root,'renewal').iterdir():
         if path.name == host+'.conf': continue
         safe_path(path)
-        text = path.read_text()
-        require(not any(token in text for token in (str(Path(cert_root,'live',host)), hook, str(webroot))))
-    parser = Nginx(nginx_root)
-    parser.read(Path(nginx_root,'nginx.conf'))
-    for text in parser.sources.values():
-        require(str(Path(cert_root,'live',host)) not in text
-                and f'/etc/letsencrypt/live/{host}/' not in text, 'lineage shared by another vhost')
+        # Other authenticators need not follow the TWPM renewal schema.
+        for line in path.read_text().splitlines():
+            if line.lstrip().startswith('#'): continue
+            for token in shlex.split(line.partition('=')[2], comments=True):
+                if not token.startswith('/'):
+                    token = token.partition('=')[2]
+                for arg in token.split(','):
+                    if arg.startswith('/'):
+                        check_reference(Path(arg))
+    acme = Path(plan['acme']) if value['renewal_kind'] == 'webroot' else None
+    for node in walk(nodes):
+        if node.path == acme:  # Exact bytes and inclusion already verified by acme_state.
+            continue
+        for arg in node.args[1:]:
+            if node.args[0].endswith(('_certificate', '_certificate_key')):
+                require('$' not in arg, 'variable certificate path / Путь к сертификату содержит переменную')
+                check_reference(Path(nginx_root)/arg)
+            elif arg.startswith('/'):
+                check_reference(Path(arg))
     paths.append(hook)
     account = dict(user=['','','0','0'])
     records = uninstall_objects(paths + [str(Path(state,'certificate.json'))], account)

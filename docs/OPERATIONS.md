@@ -53,7 +53,12 @@ no include directory and leaves existing TWPM files at their original paths.
 Ubuntu normally uses `sites-enabled/zz-telemt-web-manager.conf`
 and `sites-enabled/zz-telemt-web-manager-acme.conf`. With only `conf.d/*.conf`
 the standard filenames below apply. The existing explicit or first implicit
-default must retain precedence. If the new include would take precedence,
+default must retain precedence. TWPM checks each new file in its actual
+include order, ACME on 80 and HTTPS on 443. A retained ACME file in `conf.d`
+stays there when `sites-enabled` becomes available. On reinstall,
+`www.example.org.conf` in that directory precedes the new HTTPS file and
+can remain the implicit default. A later `zzz-other.conf` would lose that
+position. If the new include would take precedence,
 review the existing site's default_server setting before retrying.
 Use a free hostname with one public IPv4 A record and no AAAA.
 Foreign listeners, ambiguous name matching, and broken SNI integration require
@@ -1152,9 +1157,14 @@ interface, then uses `certbot delete --non-interactive --cert-name DOMAIN`.
 No recursive Certbot directory removal is used. Only after confirmed lineage
 absence can unused exact manager ACME assets and certificate ownership state be
 removed. In-use/changed challenge state is refused. The exact canonical deploy
-hook is removed only with the last supported manager-owned lineage. Explicit
-references to its hook/webroot/lineage from another renewal or Nginx source
-refuse certificate cleanup before Certbot deletion. Nginx is tested
+hook is removed only with the last supported manager-owned lineage.
+Before calling Certbot, TWPM compares paths and symlink targets in the active
+Nginx configuration and other renewal files. A reference into the certificate's
+`live` or `archive` directory, reuse of the webroot outside the verified ACME
+site, a shared hook or an indeterminate certificate path stops only cleanup.
+The certificate, key and renewal remain available. A separate lineage such
+as `proxy.example.com.net` does not share `proxy.example.com` by name.
+Review any other services yourself before requesting deletion. Nginx is tested
 before/after removal; a failed activation restores the previous ACME vhost.
 Failure reports “Telemt uninstall succeeded. Certificate cleanup failed or
 requires manual review” and retains backup evidence; Telemt is not resurrected.
@@ -1183,8 +1193,10 @@ Certbot. Backups, учётные записи Certbot и чужие сертиф
 
 Все команды блока выполнять **на сервере от root**, в отдельном Bash-подоболочном
 процессе, как показано. Проверки используют сохранённую запись, точный hook и
-существующий план очистки менеджера. `certificate-cleanup-plan` ничего не удаляет
-и отказывает при совместном использовании файлов. Для webroot только
+существующий план очистки менеджера. `certificate-cleanup-plan` ничего не удаляет.
+При общей ссылке на сертификат, ключ, webroot или hook проверьте настройки
+соседнего сайта и продления. До устранения зависимости сохраните прежнюю
+линию и не продолжайте очистку. Для webroot только
 [Certbot delete](https://eff-certbot.readthedocs.io/en/stable/using.html#deleting-certificates)
 удаляет старую линию; вручную удалять live/archive/renewal нельзя.
 
