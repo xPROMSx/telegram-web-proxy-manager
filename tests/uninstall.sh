@@ -72,7 +72,13 @@ chown() {
     command chown "$owner" "$@"
 }
 nginx_test() { return 0; }
-nginx_reload() { printf reload >>"$case_dir/reloads"; }
+nginx_reload() {
+    if [[ $scenario == runtime-churn-reload-direct && $UNINSTALLING == 1 && ! -e $NGINX_ROOT/sites-enabled/zz-telemt-web-manager.conf ]]; then
+        touch "$case_dir/reload-failed"
+        return 1
+    fi
+    printf reload >>"$case_dir/reloads"
+}
 nginx_runtime_identity() { return 0; }
 nginx_port_owned() { return 0; }
 acme_probe() { helper acme-state "$NGINX_ROOT" "$DOMAIN" "$ACME_ROOT"; }
@@ -187,7 +193,7 @@ uninstall_remove_files() {
     if [[ $scenario == runtime-churn* ]]; then runtime_fixture check-backup "$DATA" "$BACKUP" "$case_dir/stopped-tree" || return 1; fi
     real_uninstall_remove_files || return 1
     if [[ $scenario == signal ]]; then kill -TERM "$BASHPID"; fi
-    [[ $scenario != failure-direct && $scenario != failure-C && $scenario != failure-C-generation && $scenario != runtime-churn-rollback ]]
+    [[ $scenario != failure-direct && $scenario != failure-C && $scenario != failure-C-generation && $scenario != runtime-churn-rollback* ]]
 }
 uninstall_remove_account() {
     real_uninstall_remove_account || return 1
@@ -257,7 +263,8 @@ runtime_refusals() {
         printf 'ok - runtime %s refusal: no deletion; DATA/static/Nginx/account/certificate intact; prior service restored\n' "$variation"
     done
 }
-for scenario in preserve-direct delete-direct failure-direct occupied-standalone change-domain-standalone change-domain-webroot preserve-standalone preserve-webroot preserve-legacy-http preserve-legacy-http-includes stopped expired delete delete-failure \
+for scenario in preserve-direct delete-direct failure-direct shared-direct runtime-churn-rollback-direct runtime-churn-reload-direct \
+    occupied-standalone change-domain-standalone change-domain-webroot preserve-standalone preserve-webroot preserve-legacy-http preserve-legacy-http-includes stopped expired delete delete-failure \
     failure-A failure-B failure-C failure-D failure-groupdel failure-legacy failure-live-uid signal legacy-preserve missing malformed schema vhost site-change site-extra stream unit dropin symlink mount account foreign-state foreign-lineage shared-files lock \
     runtime-churn runtime-churn-legacy runtime-churn-rollback runtime-refusals preserve-generation delete-generation failure-C-generation; do
     case_dir="$sandbox/$scenario"; mkdir "$case_dir"
@@ -349,8 +356,16 @@ for scenario in preserve-direct delete-direct failure-direct occupied-standalone
     if [[ $scenario == preserve-legacy-http* || $scenario == runtime-churn-legacy ]]; then
         python3 tests/legacy_site_fixture.py "$CONFIG" "$DATA" "$NGINX_ROOT" "$STATE" "$SITE_ROOT"
     fi
+    if [[ $scenario == *-direct ]]; then
+        other="$NGINX_ROOT/sites-enabled/zzz-other.conf"
+        lineage="$CERT_ROOT/live/foreign.example.com"
+        if [[ $scenario == shared-direct ]]; then lineage="$CERT_ROOT/live/$DOMAIN"; fi
+        printf 'server { listen 443 ssl; server_name other.example.com; ssl_certificate %s/fullchain.pem; ssl_certificate_key %s/privkey.pem; }\n' \
+            "$lineage" "$lineage" >"$other"
+        cp "$other" "$case_dir/neighbor"
+    fi
     if [[ $scenario == runtime-* ]]; then runtime_fixture seed "$DATA"; fi
-    if [[ $scenario == runtime-churn-rollback ]]; then
+    if [[ $scenario == runtime-churn-rollback* || $scenario == runtime-churn-reload-direct ]]; then
         for object in "$BIN" "$CONFIG_DIR" "$UNIT" "$STATE" "$NGINX_ROOT"; do
             runtime_fixture save "$object" "$case_dir/control-$(basename "$object").json"
         done
@@ -415,12 +430,13 @@ for scenario in preserve-direct delete-direct failure-direct occupied-standalone
     nss_before=$(cat "$FIXTURE_ACCOUNTS/passwd" "$FIXTURE_ACCOUNTS/group")
     prior_services=$(wc -l <"$case_dir/services")
     mkdir -p "$TMP"; CONFIRM_UNINSTALL=1 DELETE_CERTIFICATE=0
-    if [[ $scenario == delete-direct || $scenario == delete || $scenario == delete-generation || $scenario == delete-failure || $scenario == foreign-lineage ]]; then DELETE_CERTIFICATE=1; fi
+    if [[ $scenario == delete-direct || $scenario == delete || $scenario == delete-generation || $scenario == delete-failure || $scenario == shared-direct || $scenario == foreign-lineage ]]; then DELETE_CERTIFICATE=1; fi
     set +e
     (set -Eeuo pipefail; trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP;
      take_lock; uninstall_manager) >"$case_dir/uninstall.log" 2>&1
     result=$?
     set -e
+    if [[ $scenario == *-direct ]]; then cmp "$other" "$case_dir/neighbor"; fi
     case $scenario in
         runtime-churn|runtime-churn-legacy)
             [[ $result == 0 && ! -e $DATA && ! -e $BIN && ! -e $UNIT && ! -e $CONFIG_DIR && ! -e $STATE/manifest.json && ! -e $STATE/web-link.txt ]]
@@ -490,6 +506,17 @@ DOC
                 grep -q '^Standalone Certbot renewal requires free TCP port 80' "$case_dir/uninstall.log"
             fi
             if [[ $kind == webroot ]]; then helper acme-state "$NGINX_ROOT" "$DOMAIN" "$ACME_ROOT"; fi
+            if [[ $scenario == preserve-direct ]]; then
+                mkdir "$TMP"
+                set +e
+                (set -Eeuo pipefail; trap cleanup EXIT; install_manager) >"$case_dir/default.log" 2>&1
+                result=$?; set -e
+                [[ $result != 0 && ! -e $STATE/manifest.json && ! -e $BIN ]]
+                grep -q 'default_server' "$case_dir/default.log"
+                cmp "$other" "$case_dir/neighbor"
+                sed -i 's/443 ssl;/443 ssl default_server;/' "$other"
+                cp "$other" "$case_dir/neighbor"
+            fi
             if [[ $scenario == preserve-* ]]; then
                 mkdir "$TMP"
                 set +e
@@ -499,28 +526,34 @@ DOC
                 [[ $(cat "$case_dir/issuance") == issued && -f $STATE/manifest.json && -f $STATE/web-link.txt ]]
                 cmp "$case_dir/before-cert" <(cert_snapshot)
                 helper runtime-contract "$CONFIG" "$DATA"
+                if [[ $scenario == preserve-direct ]]; then cmp "$other" "$case_dir/neighbor"; fi
                 printf 'ok - managed install -> uninstall keep %s certificate -> fresh same-domain install; ZERO new issuance, same key/serial/renewal; WEB contract recreated\n' "$kind"
             else printf 'ok - managed %s deployment uninstalled without Telemt health/certificate-expiry gate\n' "$scenario"; fi;;
-        delete|delete-direct|delete-generation|delete-failure)
+        delete|delete-direct|delete-generation|delete-failure|shared-direct)
             [[ ! -e $SITE_ROOT && ! -e $BIN && ! -e $STATE/manifest.json && ! -e $FIXTURE_ACCOUNTS/passwd ]]
             if [[ $scenario == delete-direct || $scenario == delete || $scenario == delete-generation ]]; then
                 [[ $result == 0 && ! -e $CERT_ROOT/live/$DOMAIN && ! -e $STATE && ! -e $ACME_ROOT && ! -e $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf ]]
-                [[ ! -e $RENEW_HOOK ]]
+                [[ ! -e $RENEW_HOOK && ! -e $NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf ]]
                 printf 'ok - installed real Certbot delete removes EXACT local lineage and unused webroot/state; foreign lineage/account unchanged\n'
             else
                 [[ $result != 0 && -f $STATE/certificate.json && -d $ACME_ROOT && -f $CERT_ROOT/live/$DOMAIN/fullchain.pem ]]
+                if [[ $scenario == shared-direct ]]; then
+                    grep -q 'lineage shared' "$case_dir/uninstall.log"
+                    cmp "$case_dir/before-cert" <(cert_snapshot)
+                    helper acme-state "$NGINX_ROOT" "$DOMAIN" "$ACME_ROOT"
+                fi
                 grep -q 'Telemt uninstall succeeded. Certificate cleanup failed' "$case_dir/uninstall.log"
                 printf 'ok - certificate deletion failure retains ownership evidence and DOES NOT resurrect Telemt\n'
             fi
             cmp "$case_dir/before-foreign" <(foreign_snapshot)
             [[ $(cat "$CERT_ROOT/accounts/keep") == foreign ]];;
-        failure-*|signal|runtime-churn-rollback)
+        failure-*|signal|runtime-churn-rollback*|runtime-churn-reload-direct)
             if [[ $scenario == signal ]]; then [[ $result == 143 ]]; fi
             [[ $result != 0 && -f $case_dir/active && -f $case_dir/enabled && -f $FIXTURE_ACCOUNTS/passwd && -f $FIXTURE_ACCOUNTS/group ]]
             cmp "$case_dir/before-files" <(files_snapshot | sort)
             cmp "$case_dir/before-cert" <(cert_snapshot)
             if grep -q CRITICAL "$case_dir/uninstall.log"; then cat "$case_dir/uninstall.log"; exit 1; fi
-            if [[ $scenario == runtime-churn-rollback ]]; then
+            if [[ $scenario == runtime-churn-rollback* || $scenario == runtime-churn-reload-direct ]]; then
                 [[ $(cat "$FIXTURE_ACCOUNTS/passwd" "$FIXTURE_ACCOUNTS/group") == "$nss_before" ]]
                 grep -qx 'churn complete before stop' "$case_dir/barrier"
                 runtime_fixture check "$DATA" "$case_dir/stopped-tree"
@@ -528,6 +561,21 @@ DOC
                     runtime_fixture check "$object" "$case_dir/control-$(basename "$object").json"
                 done
                 printf 'ok - authoritative STOPPED tree rollback: exact membership/bytes/modes/UID/GID incl create/replace/delete/final shutdown write\n'
+            fi
+            if [[ $scenario == runtime-churn-*-direct ]]; then
+                if [[ $scenario == runtime-churn-reload-direct ]]; then
+                    [[ -f $case_dir/reload-failed && ! -e $case_dir/removal-called ]]
+                else
+                    [[ -f $case_dir/removal-called ]]
+                fi
+                printf '1\n0\n' | script -qec "$case_dir/bin/telemt-web-manager" /dev/null >"$case_dir/menu"
+                grep -q 'MAIN MENU' "$case_dir/menu"
+                mkdir "$TMP"
+                (set -Eeuo pipefail; trap cleanup EXIT;
+                 take_lock; scenario=retry-direct uninstall_manager) >"$case_dir/retry.log" 2>&1
+                [[ ! -e $DATA && ! -e $BIN && -e $STATE/certificate.json ]]
+                cmp "$other" "$case_dir/neighbor"
+                cmp "$case_dir/before-cert" <(cert_snapshot)
             fi
             printf 'ok - uninstall %s rollback restores exact files/Nginx/link/manifest/account/service state; certificate unchanged\n' "$scenario";;
         *)

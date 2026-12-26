@@ -38,6 +38,8 @@ TWPM'yi [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx), [**
 
 > [!IMPORTANT]
 > **v2.0.0 sürüm adayıdır.** Menü, onayınızla Ubuntu Nginx paketini kurmayı önerir. TWPM siteleri koruyarak 443 üzerinde doğrudan HTTPS veya mevcut SNI yönlendiricisinin iki etkin include dosyasını kullanır. Yayımlanan v1.3.6 için hazır SNI gerekir.
+>
+> Nginx 1.24 üzerinde doğrudan HTTPS, TWPM kaldırılana kadar aynı adresi paylaşan siteler için de HTTP/2’yi etkinleştirir. [Ayrıntılar](docs/OPERATIONS.md#direct-https).
 
 ## ✨ Özellikler
 

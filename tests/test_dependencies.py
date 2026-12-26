@@ -325,6 +325,34 @@ dependency_commands show-web-link
                     link.unlink()
                     if not (self.tools/'nginx').exists(): (self.tools/'nginx').touch(mode=0o755)
 
+    def test_nginx_package_never_exposes_existing_html(self):
+        html=self.managed/'var/www/html'
+        html.mkdir(parents=True)
+        for name in ('index.html','.private','link'):
+            with self.subTest(name=name):
+                entry=html/name
+                if name=='link': entry.symlink_to(self.root/'missing')
+                else: entry.write_text('private sentinel')
+                self.trace.unlink(missing_ok=True)
+                result,text,trace=self.run_action(missing=('nginx',))
+                self.assertNotIn('apt ',trace)
+                self.refused(result,trace)
+                self.assertIn('/var/www/html',text)
+                self.assertNotIn('private sentinel',text)
+                if name=='link': self.assertTrue(entry.is_symlink())
+                else: self.assertEqual(entry.read_text(),'private sentinel')
+                entry.unlink()
+                (self.tools/'nginx').touch(mode=0o755)
+        self.trace.unlink(missing_ok=True)
+        result,_,trace=self.run_action(missing=('nginx',))
+        self.assertEqual(result,0)
+        self.assertIn('apt install ',trace)
+        self.trace.unlink()
+        (html/'index.html').write_text('existing nginx site')
+        result,_,trace=self.run_action(missing=())
+        self.assertEqual(result,0)
+        self.assertNotIn('apt ',trace)
+
     def test_nginx_port_conflict_before_apt(self):
         (self.tools/'ss').write_text('#!/bin/bash\necho busy\n')
         result,text,trace=self.run_action(missing=('nginx',))

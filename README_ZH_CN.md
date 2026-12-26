@@ -38,6 +38,8 @@ TWPM 可与 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx)�
 
 > [!IMPORTANT]
 > **v2.0.0 是候选版本。** 安装菜单会征求你的同意，按需安装 Ubuntu 的 Nginx 软件包。普通 Nginx 直接在 443 端口提供 HTTPS。已有 SNI 路由时，TWPM 使用两个已启用的 include，保留原有站点。已发布的 v1.3.6 需要预先配置 SNI。
+>
+> 在 Nginx 1.24 上，直接 HTTPS 还会为同一地址上的其他站点启用 HTTP/2，直至卸载 TWPM。[详情](docs/OPERATIONS.md#direct-https)。
 
 ## ✨ 主要功能
 

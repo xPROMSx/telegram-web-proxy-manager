@@ -357,13 +357,17 @@ nginx_package_preflight() {
     # Ubuntu nginx-common also manages log ownership and the default page.
     for path in "$NGINX_ROOT" "$STATE/manifest.json" "$root"/etc/{default,init.d,logrotate.d,ufw/applications.d}/nginx \
         "$root"/{etc/systemd/system/nginx.service{,.d},usr/lib/systemd/system/nginx.service} \
-        "$root"/{var/log/nginx,var/lib/nginx,usr/share/nginx/html/index.html,var/www,var/www/html,var/www/html/index.nginx-debian.html}; do
+        "$root"/{var/log/nginx,var/lib/nginx,usr/share/nginx/html/index.html,var/www,var/www/html}; do
         if [[ ! -L $path && -d $path && ( $path == "$root/var/www" || $path == "$root/var/www/html" ) ]]; then continue; fi
-        if [[ -e $path || -L $path ]]; then
+        if [[ -L $path || -e $path ]]; then
             ui_die "Nginx is missing but $path exists. Files preserved. Review the existing installation before using APT." \
                 "Nginx не найден, но есть $path. Файлы сохранены. Проверьте прежнюю установку до запуска APT."
         fi
     done
+    if (shopt -s nullglob dotglob; entries=("$root/var/www/html/"*); (( ${#entries[@]} ))); then
+        ui_die "Ubuntu Nginx could publish existing files in /var/www/html. APT was not run. Review the directory before retrying." \
+            "Nginx из Ubuntu может открыть доступ к файлам в /var/www/html. APT не запускался. Проверьте каталог перед повтором."
+    fi
     if command -v ss >/dev/null; then
         for port in 80 443; do
             listeners=$(ss -H -ltn "sport = :$port") || ui_die "Cannot inspect TCP $port" "Не удалось проверить TCP $port"
@@ -1218,9 +1222,12 @@ optimize_nginx_keepalive() {
 }
 
 select_site_port() {
-    local port listeners
+    local port listeners configured
     SITE_PORT=''
+    configured=$(helper nginx-listen-ports "$NGINX_ROOT") || ui_die 'Cannot read Nginx listeners. Sites preserved. Check nginx.conf.' \
+        'Не удалось прочитать порты Nginx. Сайты сохранены. Проверьте nginx.conf.'
     for port in {18081..18090}; do
+        [[ " $configured " != *" $port "* ]] || continue
         listeners=$(ss -H -ltn "sport = :$port") || return 1
         if [[ -z $listeners ]]; then SITE_PORT=$port; return 0; fi
     done
@@ -1497,8 +1504,12 @@ uninstall_load() {
     certificate_renewal_contract 0 uninstall
     renewal_deploy_hook_contract
     PLAN_MODE=uninstall
-    nginx_plan
-    NGINX_MODE=$(jq -er .mode "$TMP/nginx-plan.json")
+    nginx_plan || return $?
+    [[ -s $TMP/nginx-plan.json ]] || ui_die 'Missing nginx-plan.json. Installation preserved. Check temporary storage.' \
+        'Нет nginx-plan.json. Установка сохранена. Проверьте место для временных файлов.'
+    NGINX_MODE=$(jq -er '.mode | select(. == "direct" or . == "stream")' "$TMP/nginx-plan.json" 2>/dev/null) ||
+        ui_die 'Invalid mode in nginx-plan.json. Installation preserved. Check the manager pair.' \
+            'Неверный режим в nginx-plan.json. Установка сохранена. Проверьте пару файлов менеджера.'
     UNINSTALL_ENABLED=$(systemctl is-enabled telemt.service || true)
     UNINSTALL_ACTIVE=$(systemctl show telemt.service -p ActiveState --value)
     [[ $UNINSTALL_ENABLED == enabled || $UNINSTALL_ENABLED == disabled ]] || ui_die 'Ambiguous service enabled state' 'Не удалось однозначно определить автозапуск службы; операция остановлена'
@@ -1557,11 +1568,7 @@ uninstall_final() {
        -z $(ss -H -ltn 'sport = :18080') ]] || return 1
     [[ $NGINX_MODE == direct || -z $(ss -H -ltn 'sport = :7444') ]] || return 1
     uninstall_firewall_absent && nginx_test && systemctl is-active --quiet nginx || return 1
-    PLAN_MODE=web
-    build_nginx_plan "$TMP/absent-plan.json" || return 1
-    jq -e --arg mode "$NGINX_MODE" '.vhost as $web | .mode == $mode and
-        any(.edits[]; .path == $web and .old == null and .content != null)' \
-        "$TMP/absent-plan.json" >/dev/null || return 1
+    helper nginx-absence-plan "$NGINX_ROOT" "$DOMAIN" "$TMP/absent-plan.json" "$ACME_ROOT" "$NGINX_MODE" || return 1
     [[ -x $BASE_DIR/telemt-web-manager.sh && -f $HELPER ]] || return 1
     helper certificate-record-check "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT"
 }
@@ -1575,7 +1582,7 @@ delete_managed_certificate() {
     certbot delete --help >"$TMP/certbot-delete-help" 2>&1 || return 1
     grep -q -- '--cert-name' "$TMP/certbot-delete-help" || return 1
     nginx_test || return 1
-    helper certificate-cleanup-plan "$TMP/certificate-cleanup.json" "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT" "$RENEW_HOOK" || return 1
+    helper certificate-cleanup-plan "$TMP/certificate-cleanup.json" "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT" "$RENEW_HOOK" "$NGINX_MODE" || return 1
     cp "$TMP/certificate-cleanup.json" "$BACKUP/certificate-cleanup.json" || return 1
     local acme
     acme=$(helper nginx-file "$NGINX_ROOT" acme) || return 1

@@ -38,6 +38,8 @@ Puedes utilizar TWPM junto con [**3X-UI AUTO NGINX**](https://github.com/xPROMSx
 
 > [!IMPORTANT]
 > **v2.0.0 es una versión candidata.** El menú ofrece instalar Nginx de Ubuntu con tu permiso. Admite HTTPS directo en 443 o dos include del enrutador SNI existente. Se conservan los sitios. La versión publicada v1.3.6 requiere SNI ya configurado.
+>
+> Con Nginx 1.24, HTTPS directo también activa HTTP/2 para los sitios que comparten la dirección hasta que se desinstale TWPM. [Detalles](docs/OPERATIONS.md#direct-https).
 
 ## ✨ Características
 

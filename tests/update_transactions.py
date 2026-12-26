@@ -177,7 +177,7 @@ class Transactions(unittest.TestCase):
             self.assertEqual(s.UpdateReceipt.read(f.layout.backup(journal['transaction_id'])/'old-receipt.json'),f.old)
             self.assertFalse((f.layout.backup(journal['transaction_id'])/'rehearsal').exists())
 
-    def managed_host(self, includes=False, legacy_http=False, origin=False, direct=False):
+    def managed_host(self, includes=False, legacy_http=False, origin=False, direct=False, server_http2=False):
         run=s.update_run; f=self.fixture()
         f.commands.stop()
         f.commands=patch.object(s,'update_run',side_effect=lambda args,**kw:
@@ -229,7 +229,7 @@ class Transactions(unittest.TestCase):
                 'new-origin',str(ROOT/'telemt-web-manager.sh'),str(f.layout.data)])
             s.update_write(f.layout.config,raw,0o640)
             vhost=nginx/'conf.d/telemt-web-manager.conf'
-            s.update_write(vhost,s.render_vhost(host,site_digest=digest,direct=direct).encode(),0o644)
+            s.update_write(vhost,s.render_vhost(host,site_digest=digest,direct=direct,server_http2=server_http2).encode(),0o644)
             manifest=s.update_json(s.update_read(f.layout.state/'manifest.json'))
             manifest['nginx_sha256']=s.update_hash(vhost)['sha256']
             s.update_write_json(f.layout.state/'manifest.json',manifest)
@@ -273,10 +273,10 @@ class Transactions(unittest.TestCase):
     def test_origin_site_survives_mocked_update_activation_and_rollback(self):
         # Real immutable/site/backup/state validation, simulated releases,
         # candidate execution, service transport and acceptance timers.
-        for includes,direct in ((False,False),(True,False),(False,True)):
+        for includes,direct,server_http2 in ((False,False,False),(True,False,False),(False,True,False),(False,True,True)):
             for rollback in (False,True):
-                with self.subTest(includes=includes,direct=direct,rollback=rollback):
-                    f=self.managed_host(includes=includes,origin=True,direct=direct)
+                with self.subTest(includes=includes,direct=direct,server_http2=server_http2,rollback=rollback):
+                    f=self.managed_host(includes=includes,origin=True,direct=direct,server_http2=server_http2)
                     before=s.site_identity(f.layout.path(s.SITE_ROOT))
                     f.controller.fail_new=rollback
                     if rollback:

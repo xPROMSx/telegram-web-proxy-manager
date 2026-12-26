@@ -38,6 +38,8 @@ Use TWPM alongside [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-
 
 > [!IMPORTANT]
 > **v2.0.0 is a candidate.** Interactive Install offers Ubuntu’s `nginx` package with your consent. Ordinary Nginx serves HTTPS on 443. With an existing SNI router TWPM uses two active includes. Existing sites stay in place. Released v1.3.6 requires an existing SNI setup.
+>
+> On Nginx 1.24 direct HTTPS also enables HTTP/2 for sites sharing that address until TWPM is removed. [Installation details](docs/OPERATIONS.md#direct-https).
 
 ## ✨ Features
 

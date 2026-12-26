@@ -272,15 +272,16 @@ download_candidate() { CANDIDATE="$TMP/candidate"; cp "$CANDIDATE_SOURCE" "$CAND
 # The function receives no args; bind only this already verified fixture path.
 dns_preflight() { helper domain "$DOMAIN"; helper ipv4 "$PUBLIC_IP"; }
 take_lock
+MENU_ACTION=${3:-0}
 install_manager
 check_manager
 '''
     manager=str(MANAGER/'telemt-web-manager.sh')
-    def cli(command, timeout):
+    def cli(command, timeout, answer=None):
         # Keep raw output private. Report only fixed categories from the manager.
         try:
             s.update_run(['bash','-c','exec "$@" >/root/fresh-install-private.log 2>&1',
-                          'private-log',*command],timeout=timeout)
+                          'private-log',*command],timeout=timeout,input_data=answer)
         except s.UpdateCommandFailed:
             raw=s.update_read(Path('/root/fresh-install-private.log'),s.UPDATE_CHUNK)
             for message in re.findall(r"\b(?:ui_)?die '([^'\n]+)'",Path(manager).read_text()):
@@ -356,29 +357,82 @@ check_manager
     hook=cert/'renewal-hooks/deploy/telemt-web-manager'
     s.update_run([str(hook)])
     bash('acme_probe')
+    s.update_run(['systemctl','stop','nginx'])
+    sites=nginx/'sites-enabled'
+    local=sites/'local.conf'
+    s.update_write(local,b'server { listen 127.0.0.1:18081; server_name *.example.net; return 200 local; }',0o644)
+    assert not s.update_run(['ss','-H','-ltn','sport = :18081'])
+    originals={path:path.read_bytes() for path in (sites/'default',local,hook,s.nginx_http_file(nginx,True))}
     with socket.socket() as neighbor:
         # SNI just closed real TLS connections. Reuse TIME_WAIT, never
         # a live listener (Uninstall must already have closed the socket).
         neighbor.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         neighbor.bind(('127.0.0.1',7444))
         neighbor.listen()
-        cli(install,600)
+        # Answer only the stopped-service prompt in the existing Fresh harness.
+        cli([*install,'1'],600,b'y\n')
         verify_link()
+        assert s.decoy_origin_port(s.read_config(layout.config)['web']['vhosts'][0]['decoy'])==18082
         direct=s.UpdateEngine()
+        web=s.nginx_http_file(nginx)
+        original=web.read_bytes()
+        if b'http2 on;' in original:
+            # Simulate an Nginx upgrade with the previous exact TWPM template.
+            # Swapping valid variants without its matching manifest must fail.
+            manifest=layout.state/'manifest.json'
+            saved=manifest.read_bytes()
+            legacy=s.render_vhost(HOST,site_digest=s.site_identity(Path(s.SITE_ROOT)),site_port=18082,direct=True)
+            s.update_write(web,legacy.encode(),0o644)
+            refused=subprocess.run(['bash',manager,'--check'],capture_output=True,timeout=240)
+            assert refused.returncode and b'Nginx connection differs' in refused.stderr
+            try: direct.ownership()
+            except s.SafetyRefusal: pass
+            else: raise AssertionError('Update accepted a different vhost hash')
+            s.update_write_json(manifest,s.update_json(saved) | {'nginx_sha256':s.update_hash(web)['sha256']})
+            s.update_run(['nginx','-t'])
+            s.update_run(['systemctl','reload','nginx'])
+            cli(['bash',manager,'--check'],240)
+            direct.ownership()
+            assert web.read_text()==legacy
+            s.update_write(web,original,0o644)
+            s.update_write(manifest,saved)
+            print('TWM_PREVIOUS_HTTP2_TEMPLATE_OK Check and Update ownership after simulated upgrade',flush=True)
+        # Add a later implicit TLS site and another loopback-only wildcard.
+        crt,key='/root/other.crt','/root/other.key'
+        s.update_run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','2',
+                      '-subj','/CN=other.example.com','-addext',
+                      'subjectAltName=DNS:other.example.com,DNS:unknown.example.com','-keyout',key,'-out',crt])
+        late=sites/'zzz-other.conf'
+        s.update_write(late,(
+            'server { listen 127.0.0.1:8080; server_name *.example.net; return 200 local; }\n'
+            'server { listen 443 ssl; server_name other.example.com; '
+            f'ssl_certificate {crt}; ssl_certificate_key {key}; return 200 neighbor; }}\n').encode(),0o644)
+        originals[late]=late.read_bytes()
+        s.update_run(['nginx','-t'])
+        s.update_run(['systemctl','reload','nginx'])
+        def neighbor_reply(name):
+            return s.update_run(['curl','--noproxy','*','-fsS','--max-time','4','--cacert',crt,
+                                 '--resolve',name+':443:127.0.0.1','https://'+name+'/'])
         direct.ownership()
         before=direct.immutable()
         assert 'nginx-map' not in before and 'nginx-acme-vhost' in before
+        cli(['bash',manager,'--check'],240)
+        assert before==direct.immutable() and neighbor_reply('other.example.com')==b'neighbor'
         cli(['bash',manager,'--repair'],240)
         direct.releases=RecordedReleases('fresh-x86_64')
         direct.update()
         cli(['bash',manager,'--install'],300)
         assert before==direct.immutable()
+        assert all(p.read_bytes()==raw for p,raw in originals.items())
         verify_link()
         cli(uninstall,180)
+        assert all(p.read_bytes()==raw for p,raw in originals.items())
+        for name in ('other.example.com','unknown.example.com'):
+            assert neighbor_reply(name)==b'neighbor'
         s.certificate_record_check(layout.state,HOST,cert,acme,nginx)
         bash('acme_probe')
         assert neighbor.getsockname()[1]==7444
-    print('TWM_DIRECT_HTTPS_OK real Nginx, busy 7444, Telemt, Check, Repair, equal Update, Uninstall and HTTP-01',flush=True)
+    print('TWM_DIRECT_HTTPS_OK real Nginx start, 18082, busy 7444, Telemt, Check, Repair, equal Update, Uninstall, later TLS default and HTTP-01',flush=True)
 
 
 def main():

@@ -537,18 +537,34 @@ trust, HTTP-01 token serving and occupied 7444 exercise the stock site, an
 implicit default and an explicit default. A local HTTP echo service verifies
 the forwarded socket peer with spoofed input. The test compares neighbor
 responses and source bytes and checks for a harmless path marker in logs.
-PTY dependency tests simulate absent tools, APT consent, refusal, errors and
-retry. No live package mirror or public CA participates in that simulation.
+Both images exercise writes, `nginx -t` and reload with only the `conf.d`
+directory present. A TLS client offers `h2,http/1.1` for the neighbor and
+unknown name before, during and after TWPM, with and without HTTP/2 on the
+neighbor. TWPM must negotiate h2. The shared-listener difference on Nginx
+1.24 is asserted explicitly in [the direct HTTPS contract](OPERATIONS.md#direct-https).
+PTY tests use the real Bash entry points with simulated APT, service actions,
+uninstall planner faults and port conflicts. Ordinary files, hidden files and
+links under the fixture webroot prevent all APT calls. No live package mirror
+or public CA participates in that simulation.
 
 After historical recovery and Fresh SNI checks, the boot guest removes the
 installation, restores its package configuration and uses a local webroot
 lineage fixture for direct Fresh Install, Check, Repair, equal-version Update
-and Uninstall with a real listener on 7444. A PTY checks the stored link in
+and Uninstall with a real listener on 7444. The guest supplies consent for
+starting stopped Nginx with a configured 18081, verifies selection of 18082
+and adds a second local wildcard and a later implicit TLS site. Its TLS
+response must also serve unknown names after removal. On a server supporting
+`http2 on`, the guest simulates a package upgrade with the previous exact
+template. Check and Update ownership reject a stale manifest hash and accept
+the matching pair. A PTY checks the stored link in
 both modes without printing it. DNS and GitHub are offline fixtures.
 `update_transactions.py` covers both modes with real files, nonempty DATA,
 activation, rollback and crash recovery, simulated releases and services.
 `uninstall.sh` also verifies direct retry after failed HTTP-01 and HTTPS
-probes, and reinstallation without reissuance.
+probes, and reinstallation without reissuance. It runs the real Bash
+`uninstall_final` with simulated services, late TLS sites, real local Certbot
+deletion and a shared-lineage refusal. Faults during the first reload and
+after file removal exercise stopped DATA, rollback, menu reentry and retry.
 Fresh harnesses expose the two current extension points on private copies of
 historical routers. Parser and reverse-plan tests retain original inline cases.
 Public ACME, a real VPS and the Telegram client require separate level 2 acceptance.

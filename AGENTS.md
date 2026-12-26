@@ -123,7 +123,9 @@ listens on 443 with the original client address. Existing SNI routers send
 PROXY from loopback to 7444. Fresh SNI installs require both active extension
 includes. Preserve existing inline fragments for installed deployments.
 Never switch a damaged integration to direct HTTPS. See OPERATIONS for the
-HTTP include order and default server contract.
+HTTP include order and default server contract. Direct removal verifies
+route absence independently of fresh default precedence. Preserve the exact
+installed HTTP/2 syntax and manifest digest across Nginx upgrades.
 
 ## Lifecycle and security boundaries
 

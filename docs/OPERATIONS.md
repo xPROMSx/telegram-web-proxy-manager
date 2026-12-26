@@ -34,7 +34,12 @@ existing SNI router. The AUTO and LITE menus still pin that release.
 
 Fresh Install selects the route from the active Nginx configuration. On clean
 Ubuntu it checks 80/443 and existing Nginx files before offering the distribution
-package with the other missing commands. Only the menu offers installation or
+package with the other missing commands. When Nginx is absent, the Ubuntu
+default site could expose existing files under `/var/www/html`. A nonempty
+directory (including dotfiles and links) stops the offer before APT. TWPM only
+checks for entries and leaves them in place. Review the contents and configure
+Nginx yourself if that site needs to stay. An existing Nginx site does not
+trigger this package check. Only the menu offers installation or
 starting a stopped ordinary service. CLI users run the displayed APT command
 themselves. TWPM keeps the package on failure or Uninstall. It leaves APT
 sources, firewall policy, nginx.conf and the Ubuntu default site alone.
@@ -42,17 +47,31 @@ sources, firewall policy, nginx.conf and the Ubuntu default site alone.
 ### Direct HTTPS
 
 An ordinary HTTP configuration needs no stream module, PROXY protocol or 7444.
-TCP/443 may be free or served by this Nginx. The last standard HTTP wildcard
-loads the new server. Ubuntu normally uses `sites-enabled/zz-telemt-web-manager.conf`
+TCP/443 may be free or served by this Nginx. TWPM uses the last active
+standard HTTP wildcard with an existing directory for new files. It creates
+no include directory and leaves existing TWPM files at their original paths.
+Ubuntu normally uses `sites-enabled/zz-telemt-web-manager.conf`
 and `sites-enabled/zz-telemt-web-manager-acme.conf`. With only `conf.d/*.conf`
 the standard filenames below apply. The existing explicit or first implicit
 default must retain precedence. If the new include would take precedence,
 review the existing site's default_server setting before retrying.
 Use a free hostname with one public IPv4 A record and no AAAA.
 Foreign listeners, ambiguous name matching, and broken SNI integration require
-manual review. The installer never stops a conflicting service.
+manual review. A server name is checked if any of its listeners uses 80 or
+443, including `*:80` and `*:443 ssl`. A server without a listen directive
+uses 80. A wildcard on a separate local port such as 8080 is unrelated.
+The installer never stops a conflicting service.
 
-Nginx terminates TLS and HTTP/2 on 443. It replaces X-Forwarded-For with the
+Nginx terminates TLS and HTTP/2 on 443. Fresh Install tests the per-server
+`http2 on` directive in a temporary configuration. On Ubuntu 26.04 with Nginx
+1.28.3 the neighbor and unknown name keep their original ALPN. Ubuntu 24.04
+with Nginx 1.24.0 needs `listen 443 ssl http2`. On that shared address a client
+offering `h2,http/1.1` can also negotiate h2 with an HTTP/1.1 neighbor or
+unknown name until TWPM is removed. Site responses and files stay unchanged.
+Check and Update verify the installed template and manifest hash even after
+a package upgrade. Neither command rewrites the HTTP/2 setting.
+
+Nginx replaces X-Forwarded-For with the
 original socket peer (`$realip_remote_addr`) even under inherited RealIP trust.
 The same keepalive backend, secret URL log suppression and private site origin
 apply. Local and public HTTPS must return the owned index bytes, since during
@@ -1051,7 +1070,9 @@ only then is certificate deletion offered with default N. `--delete-certificate`
 requires both uninstall and explicit confirmation. This removes Telemt, not the
 manager, and does not adopt or replace manual/unmanaged installations.
 
-Ownership validation is separate from the normal installation health loader.
+A failed or unreadable Nginx plan or an unknown mode stops both entry points
+before confirmation, backup or service stop. Ownership validation is separate
+from the normal installation health loader.
 The complete schema-1 manifest, exact generated base unit with only the approved
 manager update gate/drop-in where installed, exact WEB
 vhost and any required SNI map/upstream, managed configuration/link, safe exclusive roots and exact
@@ -1077,9 +1098,17 @@ Nginx source hashes/include set
 are rechecked, exact WEB integration removed atomically, tested and reloaded.
 Only then are managed files removed with no-follow identity checks, systemd
 reloaded, and the account/private group removed. Final absence checks cover the
-binary/unit/config/data/manifest/link/account, private 18080/7444 listeners, WEB
-integration and Telemt-owned firewall names. Manager program/launcher and backups
-are retained.
+binary/unit/config/data/manifest/link/account, private 18080 (also 7444 for
+SNI), WEB integration and Telemt-owned firewall names. The manager, launchers
+and backups remain.
+
+In direct mode both final verification and optional certificate cleanup check
+that the HTTPS file is absent from both standard locations and the active
+configuration no longer contains the TWPM route. The mode must still match.
+A TLS site added later may become the implicit default after removal. Fresh
+Install still refuses to replace that default on a subsequent install. The
+administrator can explicitly designate the existing default before retrying.
+The renewal and sharing checks still apply to certificate cleanup.
 
 DATA is the validated `/var/lib/telemt` mutable boundary. Unknown ordinary files
 and directories anywhere beneath it are accepted without name/count allowlists;
@@ -1214,7 +1243,8 @@ upstream = "http://127.0.0.1:18081"
 
 Для новой установки это первоначальный порт. Если он уже занят (например,
 Xray), менеджер выбирает первый свободный loopback-порт из диапазона
-`18081-18090`. Он фиксируется в TOML и точной конфигурации Nginx.
+`18081-18090`. Учитываются и открытые сокеты, и порты в активных файлах
+Nginx, даже когда служба остановлена. Выбранный порт фиксируется в TOML и точной конфигурации Nginx.
 Check, Repair, Universal Update и Uninstall не выбирают порт заново.
 Существующие установки на `18081` сохраняют прежний контракт.
 Чужие службы не останавливаются; отсутствие свободного порта вызывает
