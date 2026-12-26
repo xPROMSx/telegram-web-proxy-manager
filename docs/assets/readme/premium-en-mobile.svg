@@ -32,12 +32,12 @@
   <text x="66" y="40" font-size="22" font-weight="bold">VPS <tspan fill="#efc36b">PREMIUM</tspan> MANAGER</text>
   <text x="20" y="75" font-weight="bold" font-size="14.5">Three projects. One manager. One subscription.</text>
   <g font-size="14" fill="#d5d8df">
-    <text x="20" y="101">Manage your VPS in one place. Get early</text>
-    <text x="20" y="121">access to updates and exclusive features.</text>
+    <text x="20" y="101">3X-UI AUTO NGINX, XRAY AUTO LITE,</text>
+    <text x="20" y="121">and Telegram Web Proxy Manager</text>
   </g>
   <g transform="translate(20 141)" fill="#efc36b">
     <rect width="177" height="38" rx="9" fill="#111319" stroke="#efbd66" stroke-width="2"/>
-    <text x="80" y="24" text-anchor="middle" font-size="15" font-weight="bold">Explore Premium</text>
+    <text x="80" y="24" text-anchor="middle" font-size="15" font-weight="bold">Learn more</text>
     <path transform="translate(150 14)" d="M0 11L11 0M1 0H11V10" fill="none" stroke="#efc36b" stroke-width="2.2"/>
   </g>
 </svg>

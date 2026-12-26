@@ -2,185 +2,215 @@
 
 [🇷🇺 Русский](README.md) · [🇬🇧 English](README.en.md) · [🇪🇬 العربية](README_AR.md) · [🇮🇷 فارسی](README_FA.md) · 🇨🇳 **简体中文** · [🇪🇸 Español](README_ES.md) · [🇹🇷 Türkçe](README_TR.md)
 
-![Telegram Web Proxy Manager：在 VPS 上部署自己的 Telegram WEB 代理，使用 Telemt、HTTPS、Nginx、SOCKS5 和伪装网站](docs/assets/readme/hero-en.webp)
+# Telegram Web Proxy Manager — 在 VPS 上自建 Telegram 代理
 
-# Telegram Web Proxy Manager — 在 Ubuntu VPS 上部署自己的 Telegram WEB 代理
-
-**TELEMT · NGINX · HTTPS · 伪装网站 · SOCKS5 · 安全更新**
-
-一台 VPS、一个独立域名，以及可直接添加到 Telegram 的连接链接。
+**准备一台运行 Ubuntu 的 VPS 和一个尚未使用的域名或子域名即可开始。**<br>
+TWPM 会配置 HTTPS，生成伪装网站，并提供可直接在 Telegram 中打开的代理链接。
 
 [![安装](https://img.shields.io/badge/%E5%AE%89%E8%A3%85-DC6250?style=for-the-badge)](#-快速开始)
 [![更新](https://img.shields.io/badge/%E6%9B%B4%E6%96%B0-268E9C?style=for-the-badge)](#-更新与维护)
 [![文档](https://img.shields.io/badge/%E6%96%87%E6%A1%A3-384F75?style=for-the-badge)](#-文档)
 
-[![检查](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
-![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
+![在 Ubuntu VPS 上运行 Telegram Web Proxy Manager。通过 Telegram 连接代理，用浏览器访问同一域名则会看到一个网站](docs/assets/readme/hero-en.webp)
+
+[![Downloads](https://img.shields.io/github/downloads/xPROMSx/telegram-web-proxy-manager/total?label=Downloads)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases)
 [![版本发布](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
+![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)
 
-[📦 版本发布](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ 支持项目](#-支持项目开发) · [🐛 反馈问题](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 交流反馈](https://t.me/promsdev)
-
-<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
-  <picture>
-    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
-    <img src="docs/assets/readme/premium-en.svg" width="900" alt="了解 VPS PREMIUM MANAGER">
-  </picture>
-</a>
+[主要功能](#-twpm-20-主要功能) · [安装](#-快速开始) · [网站示例](#-伪装网站示例) · [更新](#-更新与维护) · [常见问题](#-常见问题) · [Telegram](https://t.me/promsdev)
 
 </div>
 
-**Telegram Web Proxy Manager (TWPM)** 是一款免费的开源工具，用于在 Ubuntu VPS 上安装和维护自己的 Telegram WEB 代理。它会安装 [Telemt](https://github.com/telemt/telemt)，利用现有 Nginx 中受支持的域名路由配置，申请或重复使用经过验证的 Let's Encrypt 证书，并创建完整的多页面伪装网站。安装成功后，你将获得可直接添加到 Telegram 的代理连接链接。
+**TWPM** 可为你安装基于 [Telemt](https://github.com/telemt/telemt) 的 Telegram WEB 代理。菜单支持英语和俄语。所有功能均可免费使用，[源代码开放](LICENSE)。
 
-无需手动配置 Telemt、HTTPS 和网站，只需通过一个终端菜单即可管理代理。你可以更新 Telemt（验证新版本，并支持回退）、直接连接 Telegram 服务器或使用可选的 SOCKS5 上游代理、检查状态以及卸载受管理的安装。
+在 Telegram 中，打开专属链接即可连接代理。用浏览器访问代理域名时，看到的则是一个图文并茂的[多页面网站](#-伪装网站示例)。
 
-TWPM 可与 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx)、[**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) 搭配使用，也可独立运行在其他受支持的 Nginx 配置上。各项目可以共享一台 VPS，同时独立管理各自的服务、设置和数据。
+<div align="center">
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+  <picture>
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
+    <img src="docs/assets/readme/premium-en.svg" width="900" alt="VPS PREMIUM MANAGER 整合了 3X-UI AUTO NGINX、XRAY AUTO LITE 和 Telegram Web Proxy Manager">
+  </picture>
+</a>
+</div>
 
-> [!IMPORTANT]
-> **v2.0.0 是候选版本。** 安装菜单会征求你的同意，按需安装 Ubuntu 的 Nginx 软件包。普通 Nginx 直接在 443 端口提供 HTTPS。已有 SNI 路由时，TWPM 使用两个已启用的 include，保留原有站点。已发布的 v1.3.6 需要预先配置 SNI。
->
-> 在 Nginx 1.24 上，直接 HTTPS 还会为同一地址上的其他站点启用 HTTP/2，直至卸载 TWPM。[详情](docs/OPERATIONS.md#direct-https)。
+## ✨ TWPM 2.0 主要功能
 
-## ✨ 主要功能
+**现在，你可以在刚装好 Ubuntu 的 VPS 上直接搭建 Telegram 代理。** TWPM 会根据服务器的现有配置自动选择 Nginx 的配置方式。无需预先安装 3X-UI、Xray 或 Docker。
 
-- **即装即用的 Telegram WEB 代理。** TWPM 配置 Telemt 和 HTTPS，并在安装完成后显示 Telegram 连接链接。
-- **完整的伪装网站。** 三种原创主题，个性化名称、配色、文字和插图，多页面、导航以及适配手机的设计。
-- **自己的域名与现有 Nginx。** Let's Encrypt 证书、SNI 路由，可与其他服务共享 TCP/443。
-- **无需重装即可更新。** Universal Update 验证 Telemt 官方版本及兼容性，并提供旨在保留数据、设置、密钥、证书和网站的回退机制。
-- **直连或 SOCKS5。** 选择 VPS 访问 Telegram 服务器的方式，仅在需要时使用上游代理。
-- **简单管理。** 提供俄语和英语终端菜单，可安装、更新、检查、验证配置后重启服务、查看连接链接及卸载。
+| 功能 | 说明 |
+|---|---|
+| 🚀 独立安装 | 如果服务器上没有 Nginx，TWPM 会征得你的同意，从 Ubuntu 软件源安装 Nginx。 |
+| 🌐 伪装网站 | 从[三种主题](#-伪装网站示例)中选取一种，生成风格独特、适配手机的网站。 |
+| 🔒 HTTPS | 自动续期的 Let's Encrypt 证书。支持通过 IPv4 和 IPv6 连接代理。 |
+| 📱 多设备连接 | 在手机和电脑上使用同一条链接，即可将代理添加到 Telegram。 |
+| 🔄 更新 Telemt | 更新前检查兼容性，失败时可回滚。网站、设置和连接链接都会保留。 |
+| 🧩 兼容现有服务 | 代理可以与其他 Nginx 网站、[3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) 或 [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) 共用 443 端口。 |
 
 <a id="quick-start"></a>
 
 ## 🚀 快速开始
 
-需要 Ubuntu 24.04 或 26.04、root 权限以及未使用的域名。仅保留一条指向公网 IPv4 的 A 记录。2.0.0 版支持可选的 AAAA 记录，每条记录都必须指向此 VPS 上可用的全球单播 IPv6 地址。1.3.6 版要求域名没有 AAAA 记录。证书验证需要 TCP/80，代理需要 TCP/443。
+### 1. 准备 VPS 和子域名
+
+支持采用 systemd 的 **Ubuntu 24.04 LTS** 和 **Ubuntu 26.04 LTS**，适用于 x86_64 或 ARM64 架构。VPS 需要有公网 IPv4 地址。你还需要能通过 SSH 登录 VPS 并获得 root 权限。
+
+假设你已有网站 `example.com`，可以用尚未使用的子域名 `tg.example.com` 部署代理，无需再购买一个域名。
+
+1. 在域名的 DNS 管理页面为该子域名添加一条 **A 记录**。以 `tg.example.com` 为例，主机记录填 `tg`，记录值填 VPS 的公网 IPv4 地址。确保该子域名只有一条 A 记录。
+2. 允许外部访问 **TCP 80** 端口（签发和续期证书）和 **TCP 443** 端口（HTTPS 和代理连接）。
+3. 等待 DNS 记录生效，确认子域名已解析到 VPS。安装时请将 `tg.example.com` 换成你自己的子域名。
+
+<details>
+<summary><strong>如果域名已有 AAAA 记录，需要检查什么？</strong></summary>
+
+IPv6 是可选的。如果使用 AAAA 记录，每条记录都必须指向这台 VPS 上实际配置的 IPv6 地址。还要为 IPv6 放行 TCP 80 和 443 端口。TWPM 会在安装时检查这些地址。无论是否使用 IPv6，都需要公网 IPv4 地址和 A 记录。
+
+</details>
+
+如果还要使用 [AUTO 或 LITE](#-常见问题)，请先安装所选项目。这两个项目的内置菜单目前仍会启动 TWPM 1.3.6。要安装 TWPM 2.0，请使用下方命令。
 
 > [!IMPORTANT]
-> Telegram 代理域名必须**尚未被使用**。不要复用 3X-UI 面板、REALITY、Vision 或现有 Nginx 网站的域名。
+> **已经在使用 TWPM 1.x？** 切换到 2.0 需要重新安装。卸载代理前，请先备份并阅读[从 1.x 切换到 2.0 的说明](docs/OPERATIONS.md#switching-from-1x-to-20)。旧版 Telemt 的数据、密钥和连接链接不会迁移。安装完成后，请在 Telegram 中重新添加代理。
 
-从 1.x 切换时，先通过菜单卸载代理，核对并删除管理器的两个文件和两个启动命令，再全新安装。DATA、密钥和链接不会迁移。 [1.x → 2.0](docs/OPERATIONS.md#switching-from-1x-to-20)
+### 2. 在 Ubuntu 上安装 Telegram 代理
 
-AUTO (4) 和 LITE (3) 固定使用 **v1.3.6**。使用 2.0 时请直接运行 TWPM。以下命令会安装最新稳定版。2.0 发布后，选择 **Install Telegram proxy**。
+通过 SSH 登录 VPS，以 root 身份在 Bash 中执行以下命令。安装程序会下载 [TWPM 最新稳定版](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)，校验文件并打开菜单。
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/main/install.sh)
 ```
 
-启动后选择 **1 — English** 或 **2 — Русский**。管理器目前仅提供英语和俄语界面。随后会显示主菜单（以下保留英语界面的实际选项名称）：
+先选择 **1. English**（英语），再选择 **1. Install Telegram proxy**（安装 Telegram 代理）。
 
-- **1 — Install Telegram proxy：** 全新安装，或检查已有安装而不重新安装。
-- **2 — Update Telemt：** 检查并安全更新代理核心。
-- **3 — Check status：** 在不修改设置的情况下检查运行状态。
-- **4 — Check and restart services：** 验证配置、重启 Telemt 并重新加载 Nginx 配置。
-- **5 — Show connection link：** 再次显示添加到 Telegram 的代理链接。
-- **6 — Uninstall Telegram proxy：** 经确认后移除管理器负责的安装。
-- **0 — Exit：** 退出。
+1. **软件包。** 如果系统提示需要安装缺少的 Ubuntu 软件包，请查看列表并确认安装。
+2. **域名。** 输入你的子域名，例如 `tg.example.com`，不要包含 `https://` 或路径。
+3. **IPv4。** 核对自动检测到的地址是否与 A 记录一致。地址正确就按 **Enter**，必要时手动输入 VPS 的公网 IPv4 地址。
+4. **SOCKS5。** 如果 VPS 能直连 Telegram，按 **Enter** 即可。如果需要通过上游代理连接，请输入 **Y**，然后填写已配置好的 SOCKS5 代理地址和端口。
+5. **证书。** 首次注册 Let's Encrypt 账户时，请提供电子邮箱地址并确认同意服务条款。
 
-第一次安装时，选择 **1 — Install Telegram proxy**。管理器会依次询问：
+### 3. 在 Telegram 中连接代理
 
-1. **WEB proxy domain（WEB 代理域名）。** 输入提前准备好的独立且未被占用的域名或子域名。
-2. **Public IPv4（公网 IPv4）。** 管理器会尝试自动检测 VPS 的 IP 地址。请将结果与服务器实际 IPv4 及该域名的 DNS A 记录核对。正确时直接按 **Enter**；检测失败或地址错误时请手动输入正确地址。
-3. **Use SOCKS5 upstream? [y/N]（使用 SOCKS5 上游代理？）** SOCKS5 是可选的中间代理，可让 VPS 通过它连接 Telegram 服务器。**如果 VPS 能直接访问 Telegram，就不需要 SOCKS5：直接按 Enter 或选择 N。** 如果无法直连，请在安装前自行配置一个可用的 SOCKS5 代理，再选择 **Y** 并填写主机地址和端口。**不清楚 SOCKS5 是什么？选择 N 即可。**
+安装成功后，终端会显示一条以 `tg://webproxy?...` 开头的链接。在 Telegram 中打开链接并确认连接。确认代理状态显示为已连接后，向“收藏夹”（Saved Messages）发送一条测试消息。
 
-安装完成后，管理器会配置 HTTPS 和伪装网站，并显示 `tg://webproxy?...` 格式的链接，用于将代理添加到 Telegram。
+> [!CAUTION]
+> **拿到链接的人可以使用你的代理。** 请妥善保管链接，发送截图或提交问题报告前请先将其遮盖。
 
-以后管理代理时运行：
+## 🌐 伪装网站示例
+
+安装时，TWPM 会从三种主题中选取一种，并为网站选择名称和配色。以下是 2.0.0 版生成的网站，点击截图即可查看原图。
+
+<p align="center">
+  <a href="docs/assets/readme/site-botanical.png"><img src="docs/assets/readme/site-botanical.png" width="248" alt="Fern &amp; Window，介绍植物养护的在线杂志"></a>
+  <a href="docs/assets/readme/site-night-sky.png"><img src="docs/assets/readme/site-night-sky.png" width="248" alt="Night Atlas，夜空观测指南"></a>
+  <a href="docs/assets/readme/site-kitchen.png"><img src="docs/assets/readme/site-kitchen.png" width="248" alt="Salt &amp; Season，家庭烹饪网站"></a>
+</p>
+
+<div align="center">
+
+[植物养护杂志](docs/assets/readme/site-botanical.png) · [夜空观测指南](docs/assets/readme/site-night-sky.png) · [家庭烹饪](docs/assets/readme/site-kitchen.png)
+
+</div>
+
+<details>
+<summary><strong>网站包含哪些内容？文件存在哪里？</strong></summary>
+
+![TWPM 伪装网站支持三种主题，配有本地插图，并适配手机屏幕](docs/assets/readme/cover-site-en.webp)
+
+网站包含首页、四个主题页面和导航菜单。全部 11 个文件都保存在你的 VPS 上，包括样式表和插图。网站无需加载外部资源，更新 Telemt 后也会保留原有设计。
+
+</details>
+
+## 🔄 更新与维护
+
+要再次打开管理菜单，请在 VPS 上以 root 身份执行以下命令。
 
 ```bash
 telegram-web-proxy-manager
 ```
 
-> [!CAUTION]
-> Telegram 连接链接包含你的私有代理访问密钥，请勿公开或分享给他人。
+| 英文菜单选项 | 功能说明 |
+|---|---|
+| **1. Install Telegram proxy** | 安装 Telegram 代理。如果已安装，则检查现有配置。 |
+| **2. Update Telemt** | 检查并更新代理核心，无需重新安装代理。 |
+| **3. Check status** | 检查代理运行状态，不更改设置。 |
+| **4. Check and restart services** | 检查配置，重启 Telemt 并重新加载 Nginx 配置。 |
+| **5. Show connection link** | 显示当前连接链接，方便在其他设备上添加代理。 |
+| **6. Uninstall Telegram proxy** | 经你确认后，卸载代理并删除其数据。VPS 上的 Nginx 和管理器会保留。 |
 
-## 🌐 伪装网站与 Nginx
+![通过官方发布版本更新 Telemt，支持兼容性检查和回滚](docs/assets/readme/telemt-updates-en.webp)
 
-![完整的伪装网站：三种原创主题、11 个本地文件和适配移动设备的设计](docs/assets/readme/cover-site-en.webp)
+**更新代理核心。** TWPM 2.0.0 首次安装时使用 **Telemt 3.5.16**。选择菜单中的 **2**，管理器会检查最新官方稳定版是否兼容当前配置。网站、证书和代理链接都会保留。如果更新失败，可以回滚到之前正常运行的版本，并保留数据。
 
-**不再是简单的占位页面，而是完整的网站。** 每次全新安装都会自动创建以下三种原创设计之一：
+**更新管理器。** 要在 2.x 系列内更新 TWPM，请重新执行[安装命令](#2-在-ubuntu-上安装-telegram-代理)。此操作不会改变 Telemt 的版本。
 
-- **Botanical Journal** — 植物主题杂志。
-- **Night Sky Guide** — 夜空观测指南。
-- **Home Kitchen** — 家庭烹饪网站。
+## ❓ 常见问题
 
-每套设计包含 **11 个本地文件**，提供多个页面、样式和插图。网站适配移动设备，无需加载外部资源，并具有独特的个性化外观。更新和维护时会保留已选设计；旧版安装的网站也不会被替换。
+<details>
+<summary><strong>VPS 上已经运行了 Nginx，还能安装 Telegram 代理吗？</strong></summary>
 
-**网站与代理共同使用已安装的 Nginx。** 无需 Docker 或额外的 Web 服务器。
+可以，前提是现有配置兼容。请为代理选择一个尚未使用的子域名。不要使用现有网站、3X-UI 面板、REALITY 或 Vision 正在使用的域名。
 
-## 🤝 与 3X-UI AUTO NGINX 集成
+由 Nginx 直接处理 HTTPS 时，无需 Stream 模块或 7444 端口。如果所需端口已被其他服务占用，或者安装后代理网站会取代原来的默认站点，TWPM 会停止安装并说明原因。
 
-**两个独立项目，共享兼容的基础设施。** [3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) 安装和管理 3X-UI/Xray 及共享的 Nginx 配置。**Telegram Web Proxy Manager** 通过受支持的 Nginx 路由和自己的域名添加独立的 Telegram WEB 代理。
+在 Nginx 1.24 上，直接启用 HTTPS 也会为共用同一 IP 地址和 443 端口的其他网站启用 HTTP/2。[查看 Nginx 兼容性说明](docs/OPERATIONS.md#direct-https)。
 
-- 如需同时使用两个项目，请先安装 AUTO 或 LITE。TWPM 保留防火墙策略和 APT 软件源。
-- **共享 TCP/443：** SNI 路由让多个服务可共用一台 VPS，而不替换现有 3X-UI 路由。
-- **独立维护：** TWPM 只管理自己的 Telemt、网站和证书，不接管 3X-UI 的设置或数据。
-- **兼容 Backup v3：** 当前的 3X-UI AUTO NGINX 可识别 TWPM 的标准配置。但 3X-UI 备份**不能代替单独备份 Telemt 自身的数据**。
+</details>
 
-**SNI** · **其他 Nginx 配置也可使用**，前提是符合 TWPM 已知的 stream/SNI 布局，包括部分使用独立 `include` 文件的布局。管理器不会自动改造任意 Nginx 配置；遇到未知或冲突的布局时会安全拒绝。参见[技术要求](docs/OPERATIONS.md#nginx-requirements)。
+<details>
+<summary><strong>如何在同一台 VPS 上使用 TWPM 和 3X-UI AUTO NGINX 或 XRAY AUTO LITE？</strong></summary>
 
-TWPM 也支持在受支持的 Ubuntu 系统和兼容的 Nginx 配置下与 [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) 一同运行。
+先安装 AUTO 或 LITE，再[直接运行 TWPM](#2-在-ubuntu-上安装-telegram-代理)。请为代理单独分配一个子域名。
 
-> [!IMPORTANT]
-> TWPM 仅支持 **Ubuntu 24.04 和 26.04**。3X-UI AUTO NGINX 支持 Debian，并不代表 Telegram Web Proxy Manager 也支持 Debian。
+TWPM 会接入现有的基于域名的路由（SNI）。如果域名有 AAAA 记录，现有路由还必须能接收 IPv6 连接。各项目分别管理自己的服务和数据。即使已备份 3X-UI，也需要单独备份 Telemt 数据。
 
-## 🔄 更新与维护
+</details>
 
-![Telemt 更新：验证官方版本，并可回退到先前版本](docs/assets/readme/telemt-updates-en.webp)
+<details>
+<summary><strong>如何在另一部手机或电脑上添加代理？</strong></summary>
 
-首次安装时，管理器会部署经过验证的 Telemt 版本。**Universal Update** 独立查找最新的官方稳定兼容版本，并在切换前进行验证。更新失败时提供恢复上一个正常版本和保留数据状态的机制。
+打开 [TWPM 菜单](#-更新与维护)，选择 **5. Show connection link**（显示连接链接）。在另一台设备上用 Telegram 打开这条链接即可，无需重新安装代理。
 
-更新 **TWPM 管理器本身**与更新 **Telemt 核心**是不同操作。日常维护不会重新生成网站、重置密钥，也不会未经同意将旧安装迁移到新布局。
+</details>
 
-可通过菜单检查安装状态，并在需要时验证配置后重启服务。该功能不会自动重建未知或已修改的配置。卸载只清理已确认属于管理器的对象；删除证书需要单独确认。
+<details>
+<summary><strong>卸载代理后，证书会怎样？</strong></summary>
 
-## ⚙️ 系统要求与测试
+默认情况下，TWPM 会保留证书和自动续期设置。使用同一域名重新安装时，TWPM 会检查证书和续期设置。如果两者都符合要求，就无需重新签发证书。删除证书需要你单独确认。
 
-- **系统：** Ubuntu 24.04 / 26.04，x86_64 或 ARM64，root 权限及 systemd。
-- **网络：** 独立域名或子域名、正确的 DNS A 记录以及所需 TCP 端口可访问。
-- **Nginx** · [v1.3.6 · SNI / v2.0.0 · HTTPS, SNI](docs/OPERATIONS.md#nginx-requirements)
-- **Telemt：** 由 TWPM 安装；全新安装使用经过验证的基准版本 **3.5.16**，Universal Update 独立运行。
+</details>
 
-项目在受支持的 Ubuntu 版本上进行自动化和集成测试，包括真实的 Nginx 与 Telemt 测试。非标准 Nginx 配置需要单独验证兼容性。[测试范围与限制](docs/CI-COVERAGE.md)。
+<details>
+<summary><strong>网站可以打开，但 Telegram 连不上代理，应该检查什么？</strong></summary>
 
-HTTPS 或 WEB 检查成功仅能确认已测试的场景，不保证能够抵御封锁或深度包检测（DPI）。
+先核对 Telegram 中使用的代理链接是否与菜单第 **5** 项显示的当前链接一致，再选择第 **3** 项检查运行状态。网站能正常打开只表示 HTTPS 可用，不代表你所在的网络一定可以连接 Telegram。
+
+</details>
+
+## 💎 VPS PREMIUM MANAGER
+
+想通过一个菜单管理 3X-UI、Xray、Telegram 代理和 AdGuard Home？[VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) 整合了三个项目。订阅用户可提前体验重大更新，并在专属社区中获得支持。
 
 ## 📖 文档
 
-- [运行维护、Nginx 兼容性与恢复](docs/OPERATIONS.md)
-- [测试覆盖范围与限制](docs/CI-COVERAGE.md)
-- [Telemt 来源与更新安全](docs/UPSTREAM.md)
+- [安装、Nginx 配置要求与故障恢复](docs/OPERATIONS.md)
+- [Telemt 来源与更新校验](docs/UPSTREAM.md)
+- [测试范围与已知限制](docs/CI-COVERAGE.md)
 - [GPL-3.0 许可证](LICENSE)
 
 ## 💬 交流与反馈
 
-关注 [Telegram 频道 @promsdev](https://t.me/promsdev)，了解 xPROMSx 项目动态。可以通过[频道私信](https://t.me/promsdev?direct)提出问题和建议，并在 [GitHub Issues](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) 中报告错误。
-
-## 💎 VPS PREMIUM MANAGER
-
-通过一个菜单管理 VPS。VPS PREMIUM MANAGER 集成了 3X-UI AUTO NGINX、XRAY AUTO LITE 和 Telegram Web Proxy Manager。
-
-- Premium 专属功能
-- 抢先体验重大更新
-- 私享社区和技术支持
-- 参与决定优先开发哪些功能
-
-各项目的独立版本仍可免费使用，无需订阅。
-
-[**了解 VPS PREMIUM MANAGER**](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/)
+[在 Telegram 关注 xPROMSx 动态](https://t.me/promsdev) · [给频道发消息](https://t.me/promsdev?direct) · [在 GitHub 上报告问题](https://github.com/xPROMSx/telegram-web-proxy-manager/issues)
 
 <a id="support-development"></a>
 
 ## ❤️ 支持项目开发
 
-Telegram Web Proxy Manager 免费开放使用。如果项目对你有帮助，欢迎[自愿支持其持续开发](docs/SUPPORT_ZH_CN.md)。捐助不会影响任何功能的使用权限。
+如果 TWPM 对你有帮助，欢迎[在 GitHub 上给项目点个 Star](https://github.com/xPROMSx/telegram-web-proxy-manager) 或[支持项目开发](docs/SUPPORT_ZH_CN.md)。所有功能均可免费使用，无需订阅。
 
 <div align="center">
 
-**自己的 Telegram 代理。安全 HTTPS。完整的伪装网站。**
-
-⭐ 如果你觉得项目有用，欢迎[点亮 Star](https://github.com/xPROMSx/telegram-web-proxy-manager)，帮助更多人发现它。
-
-[安装](#-快速开始) · [版本发布](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [问题反馈](https://github.com/xPROMSx/telegram-web-proxy-manager/issues)
+[快速开始](#-快速开始) · [版本发布](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [文档](#-文档)
 
 </div>

@@ -2,15 +2,12 @@
 
 ![Telegram Web Proxy Manager: свой Telegram WEB-прокси на VPS](docs/assets/readme/hero-ru.webp)
 
-Русская документация перенесена в [README.md](README.md).
-English: [README.en.md](README.en.md).
+**[Открыть русское руководство по установке Telegram-прокси на VPS](README.md)** · [English](README.en.md)
 
-Supported Telemt: **3.5.16** — baseline свежего Install; Universal Update 0.2.0 проверяет совместимость новейшего стабильного официального релиза.
+TWPM 2.0 можно установить на чистую Ubuntu или на сервер с работающим Nginx. Для подключения подойдёт свободный поддомен. IPv4 обязателен, IPv6 поддерживается при наличии записи AAAA.
 
-Выпущенная v1.3.6 требует SNI. В кандидате v2.0.0 доступна [автономная установка через TWPM](README.md) с прямым HTTPS и входящим IPv6 при наличии корректной AAAA.
+[Быстрый старт](README.md#-быстрый-старт) · [Переход с 1.x](docs/OPERATIONS.md#switching-from-1x-to-20) · [Управление и обновления](README.md#-обновления-и-обслуживание)
 
-Этот файл сохраняет прежнюю ссылку на русский README и совместимость с проверкой версии в CI.
+При первой установке TWPM 2.0.0 использует Telemt версии **3.5.16**. Обновлять Telemt можно отдельно через меню.
 
-Поддержка проекта: [способы поддержки](docs/SUPPORT.md).
-
-Обратная связь: [Telegram-канал @promsdev](https://t.me/promsdev) · [Написать каналу](https://t.me/promsdev?direct).
+[Поддержать проект](docs/SUPPORT.md) · [Telegram-канал @promsdev](https://t.me/promsdev) · [Написать каналу](https://t.me/promsdev?direct)
