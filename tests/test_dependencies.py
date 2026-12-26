@@ -301,6 +301,30 @@ dependency_commands show-web-link
         self.assertIn('Files preserved',text)
         self.assertEqual((root/'nginx.conf').read_text(),'neighbor')
 
+    def test_nginx_package_paths_outside_etc_nginx(self):
+        # nginx-common.postinst chmod/chowns its log path and copies the default
+        # index through /var/www/html. Test an unrelated target on both releases.
+        marker=self.root/'untouched'
+        marker.mkdir()
+        for name in ('var/log/nginx','var/www/html','var/www','var/lib/nginx',
+                     'etc/systemd/system/nginx.service','usr/lib/systemd/system/nginx.service',
+                     'etc/default/nginx','etc/init.d/nginx','etc/logrotate.d/nginx',
+                     'etc/ufw/applications.d/nginx','usr/share/nginx/html/index.html'):
+            with self.subTest(name=name):
+                link=self.managed/name
+                link.parent.mkdir(parents=True,exist_ok=True)
+                if link.is_dir(): link.rmdir()
+                link.symlink_to(marker)
+                self.trace.unlink(missing_ok=True)
+                try:
+                    result,text,trace=self.run_action(missing=('nginx',))
+                    self.refused(result,trace)
+                    self.assertNotIn('apt ',trace)
+                    self.assertIn(name,text)
+                finally:
+                    link.unlink()
+                    if not (self.tools/'nginx').exists(): (self.tools/'nginx').touch(mode=0o755)
+
     def test_nginx_port_conflict_before_apt(self):
         (self.tools/'ss').write_text('#!/bin/bash\necho busy\n')
         result,text,trace=self.run_action(missing=('nginx',))

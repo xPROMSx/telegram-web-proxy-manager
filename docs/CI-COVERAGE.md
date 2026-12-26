@@ -543,10 +543,12 @@ retry. No live package mirror or public CA participates in that simulation.
 After historical recovery and Fresh SNI checks, the boot guest removes the
 installation, restores its package configuration and uses a local webroot
 lineage fixture for direct Fresh Install, Check, Repair, equal-version Update
-and Uninstall with a real listener on 7444. DNS and GitHub are offline fixtures.
+and Uninstall with a real listener on 7444. A PTY checks the stored link in
+both modes without printing it. DNS and GitHub are offline fixtures.
 `update_transactions.py` covers both modes with real files, nonempty DATA,
 activation, rollback and crash recovery, simulated releases and services.
-`uninstall.sh` also verifies direct reinstallation without reissuance.
+`uninstall.sh` also verifies direct retry after failed HTTP-01 and HTTPS
+probes, and reinstallation without reissuance.
 Fresh harnesses expose the two current extension points on private copies of
 historical routers. Parser and reverse-plan tests retain original inline cases.
 Public ACME, a real VPS and the Telegram client require separate level 2 acceptance.

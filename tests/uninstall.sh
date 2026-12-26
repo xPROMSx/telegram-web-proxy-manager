@@ -295,11 +295,51 @@ for scenario in preserve-direct delete-direct failure-direct occupied-standalone
     elif [[ $scenario == preserve-standalone || $scenario == occupied-standalone || $scenario == change-domain-standalone ]]; then kind=standalone; cp -r --preserve=mode tests/fixtures/nginx "$NGINX_ROOT";
     else cp -r --preserve=mode "${TWM_TEST_NGINX_FIXTURE:-tests/fixtures/nginx-3x-ui}" "$NGINX_ROOT"; fi
     mkdir -p "$NGINX_ROOT/conf.d"
-    if [[ $scenario != *-direct ]]; then python3 tests/legacy_site_fixture.py "$NGINX_ROOT"; fi
+    if [[ $scenario != *-direct ]]; then
+        if [[ $scenario == legacy-preserve || $scenario == failure-legacy ]]; then
+            # Seed the original inline fragments for historical reverse planning.
+            helper nginx-plan "$NGINX_ROOT" "$DOMAIN" "$case_dir/old.json" "$ACME_ROOT"
+        fi
+        python3 tests/legacy_site_fixture.py "$NGINX_ROOT"
+    elif [[ $scenario == preserve-direct ]]; then
+        cp -r --preserve=mode "$NGINX_ROOT" "$case_dir/original"
+        for fault in http01 https; do
+            set +e
+            (
+                set -Eeuo pipefail
+                trap cleanup EXIT
+                if [[ $fault == http01 ]]; then acme_probe() { return 1; }
+                else path_health() { return 1; }; fi
+                install_manager
+            ) >"$case_dir/$fault.log" 2>&1
+            result=$?
+            set -e
+            [[ $result != 0 && ! -e $STATE/manifest.json && ! -e $CONFIG && ! -e $DATA && ! -e $BIN ]]
+            if grep -q CRITICAL "$case_dir/$fault.log"; then die "Incomplete direct $fault rollback"; fi
+            if [[ $fault == http01 ]]; then
+                grep -q 'ACME rollback complete' "$case_dir/$fault.log"
+                [[ ! -e $ACME_ROOT && ! -e $case_dir/issuance ]]
+                diff -r "$case_dir/original" "$NGINX_ROOT"
+            else
+                grep -q 'Post-install health failed' "$case_dir/$fault.log"
+                helper certificate-record-check "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT"
+                renewal_deploy_hook_contract
+                diff -r -x zz-telemt-web-manager-acme.conf "$case_dir/original" "$NGINX_ROOT"
+            fi
+            mkdir "$TMP"
+        done
+    fi
     set +e
     (set -Eeuo pipefail; trap cleanup EXIT; install_manager) >"$case_dir/install.log" 2>&1
     result=$?; set -e
     if (( result )); then cat "$case_dir/install.log"; exit 1; fi
+    if [[ -f $case_dir/old.json ]] && [[ $(jq '.edits | length' "$case_dir/old.json") == 2 ]]; then
+        for dir in stream-sni.d stream-upstreams.d; do
+            rm "$NGINX_ROOT/$dir/telemt-web-manager.conf"
+            rmdir "$NGINX_ROOT/$dir"
+        done
+        jq -rj '.edits[0].content' "$case_dir/old.json" >"$(jq -er '.edits[0].path' "$case_dir/old.json")"
+    fi
     managed_stream_file="$NGINX_ROOT/stream-enabled/stream.conf"
     if [[ -f $NGINX_ROOT/stream-upstreams.d/telemt-web-manager.conf ]]; then
         managed_stream_file="$NGINX_ROOT/stream-upstreams.d/telemt-web-manager.conf"

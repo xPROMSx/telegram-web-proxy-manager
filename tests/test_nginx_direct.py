@@ -118,6 +118,25 @@ prepare_nginx'''
         (self.root/'stream-sni.d').mkdir()
         with self.assertRaises(ValueError): self.web()
 
+    def test_simple_site_without_listen_uses_port_80(self):
+        from contextlib import redirect_stdout
+        import io
+        self.site.write_text('server { server_name other.example.com; }')
+        output=io.StringIO()
+        with redirect_stdout(output):
+            s.port80_config(self.root)
+        self.assertEqual(output.getvalue(),'1\n')
+        self.assertEqual(self.web()['mode'],'direct')
+
+    def test_lite_with_only_the_http_include_is_not_a_new_direct_install(self):
+        (self.root/'xray-auto-lite-http.inc').write_text('server { listen 80; }')
+        self.main.write_text('events {} http { include xray-auto-lite-http.inc; include conf.d/*.conf; }')
+        with self.assertRaisesRegex(ValueError,'SNI'): self.web()
+
+    def test_lost_sni_map_explains_how_to_restore_the_router(self):
+        self.main.write_text(self.main.read_text()+'stream { include stream-enabled/*.conf; }')
+        with self.assertRaisesRegex(ValueError,'SNI.*Восстановите'): self.web()
+
     def test_fresh_inline_would_replace_foreign_file(self):
         self.main.write_text(self.main.read_text()+'''
 stream { map $ssl_preread_server_name $route { default neighbor; }
@@ -189,14 +208,15 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
         busy.bind(('127.0.0.1',7444))
         busy.listen()
         threading.Thread(target=origin.serve_forever,daemon=True).start()
-        for default in ('stock','implicit','explicit'):
+        for default in ('stock','implicit','explicit','implicit80'):
             if default != 'stock':
                 (root/'sites-enabled/default').unlink()
                 flag = ' default_server' if default == 'explicit' else ''
+                listen = '' if default=='implicit80' else f'listen 80{flag}; listen 443 ssl{flag}; '
                 (root/'sites-enabled/default').write_text(
-                    f'server {{ listen 80{flag}; listen 443 ssl{flag}; server_name other.example.com; '
+                    f'server {{ {listen}server_name other.example.com; '
                     f'ssl_certificate {chain}; ssl_certificate_key {key}; return 200 "neighbor"; }}')
-            ports = (80,) if default == 'stock' else (80,443)
+            ports = (80,) if default in ('stock','implicit80') else (80,443)
             # Even with inherited RealIP trust, the proxy must use the TCP peer.
             (root/'conf.d/real-ip.conf').write_text('set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For;')
             before = {p:p.read_bytes() for p in root.rglob('*') if p.is_file()}

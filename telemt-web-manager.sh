@@ -352,9 +352,13 @@ manual_dependency_command() {
 }
 
 nginx_package_preflight() {
-    local path port listeners proto socket state
+    local path port listeners proto socket state root=${NGINX_ROOT%/etc/nginx}
     ui_info 'Direct HTTPS on port 443 with Ubuntu Nginx.' 'Прямой HTTPS на порту 443 через Nginx из Ubuntu.'
-    for path in "$NGINX_ROOT" "$STATE/manifest.json" /etc/systemd/system/nginx.service /etc/systemd/system/nginx.service.d; do
+    # Ubuntu nginx-common also manages log ownership and the default page.
+    for path in "$NGINX_ROOT" "$STATE/manifest.json" "$root"/etc/{default,init.d,logrotate.d,ufw/applications.d}/nginx \
+        "$root"/{etc/systemd/system/nginx.service{,.d},usr/lib/systemd/system/nginx.service} \
+        "$root"/{var/log/nginx,var/lib/nginx,usr/share/nginx/html/index.html,var/www,var/www/html,var/www/html/index.nginx-debian.html}; do
+        if [[ ! -L $path && -d $path && ( $path == "$root/var/www" || $path == "$root/var/www/html" ) ]]; then continue; fi
         if [[ -e $path || -L $path ]]; then
             ui_die "Nginx is missing but $path exists. Files preserved. Review the existing installation before using APT." \
                 "Nginx не найден, но есть $path. Файлы сохранены. Проверьте прежнюю установку до запуска APT."
@@ -789,7 +793,7 @@ build_nginx_plan() {
         helper nginx-plan "$NGINX_ROOT" "$DOMAIN" "$1" "$ACME_ROOT" "$STATE/manifest.json" || status=$?
     fi
     if (( status == 20 )); then
-        # Only the helper's exact foreign server_name conflict uses this code.
+        # The helper reserves this status for exact foreign HTTP and SNI names.
         if (( UI_INTERACTIVE )); then
             ui_die $'This domain is already used in Nginx (possibly by 3x-ui / REALITY).\nUse a separate, unused domain or subdomain for Telegram WEB.\nNo Nginx configuration was changed.' \
                 $'Этот домен уже используется в Nginx (возможно, 3x-ui / REALITY).\nДля Telegram WEB выберите отдельный свободный домен или поддомен.\nКонфигурация Nginx не изменена.'

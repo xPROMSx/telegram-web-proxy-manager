@@ -782,7 +782,8 @@ def nginx_mode(parser, nodes):
     require(len(streams) <= 1, 'duplicate stream in nginx.conf')
     if streams:
         return 'stream'
-    for name in ('stream-sni.d', 'stream-upstreams.d', 'stream-enabled', 'xray-auto-lite-stream.inc'):
+    for name in ('stream-sni.d', 'stream-upstreams.d', 'stream-enabled',
+                 'xray-auto-lite-stream.inc', 'xray-auto-lite-http.inc'):
         require(not os.path.lexists(parser.root/name),
                 f'Inactive {name} without stream in nginx.conf. Restore SNI routing. / '
                 f'{name} без stream в nginx.conf. Восстановите маршрутизацию SNI.')
@@ -905,7 +906,8 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
     require(not buckets or (len(buckets) == 1 and buckets[0].args == ["map_hash_bucket_size", "272"]
                             and buckets[0].children is None), "unknown stream hash bucket contract")
     maps = exact(stream.children, "map")
-    require(len(maps) == 1)
+    require(len(maps) == 1, 'Expected one SNI map. Restore the router. Sites unchanged. / '
+            'Восстановите единственную карту SNI. Сайты не изменены.')
     ipv4_listens = (["443"], ["0.0.0.0:443"])
     router_listens = (*ipv4_listens, ["[::]:443"])
     routers = [server for server in exact(stream.children, "server")
@@ -1009,6 +1011,8 @@ def nginx_plan(root, host, output, acme_root="/var/lib/telemt-web-manager-acme",
                 require(int(address.rsplit(":", 1)[-1]) not in
                         ((443,7444,18080,origin_port) if site_digest or owned_site else (443,7444,18080)))
     edits = {}
+    if existing and not (installed or owned or vhost.exists()):
+        raise NginxDomainInUse()
     if existing or owned or vhost.exists():
         valid = len(existing) == len(owned) == 1 and vhost.exists()
         if installed:
@@ -1179,7 +1183,9 @@ def acme_plan(root, host, output, webroot):
 def port80_config(root):
     parser = Nginx(root)
     nodes = parser.read(parser.root / "nginx.conf")
-    print(int(any(n.args[0] == "listen" and len(n.args) >= 2
+    implicit = any(not exact(server.children,'listen') for http in exact(nodes,'http')
+                   for server in exact(http.children,'server'))
+    print(int(implicit or any(n.args[0] == "listen" and len(n.args) >= 2
                   and n.args[1].rsplit(":", 1)[-1].isdigit()
                   and int(n.args[1].rsplit(":", 1)[-1]) == 80 for n in walk(nodes))))
 

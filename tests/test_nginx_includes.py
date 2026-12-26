@@ -75,6 +75,14 @@ class IncludeTests(unittest.TestCase):
         self.apply(self.plan(uninstall=True))
         self.assertEqual(self.snapshot(), before)
 
+    def test_sni_only_collision_is_an_occupied_domain(self):
+        self.lite_profile('reality')
+        stream = self.root/'xray-auto-lite-stream.inc'
+        stream.write_text(stream.read_text().replace('reality.example.com',self.host))
+        before = self.snapshot()
+        with self.assertRaises(s.NginxDomainInUse): self.plan()
+        self.assertEqual(before,self.snapshot())
+
     def test_lite_reality_and_xhttp_profiles_install_check_uninstall(self):
         for profile in ('reality', 'xhttp', 'both'):
             with self.subTest(profile=profile):

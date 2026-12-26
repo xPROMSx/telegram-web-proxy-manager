@@ -387,7 +387,7 @@ def main():
         print('TWM_HTTPS_SNI_RELOAD_OK '+subprocess.check_output(['nginx','-v'],stderr=subprocess.STDOUT,timeout=5).decode().strip(),flush=True)
         engine=setup()
         old=engine.local_receipt(allow_legacy=True)
-        private=Path('/root/baseline-isolation'); private.mkdir(0o700)
+        private=layout.backups/'baseline-isolation'; private.mkdir(0o700)
         probe=engine.isolation.prepare(private/'root',layout.binary)
         # Inspect the real effective leaf contract for the same trusted path
         # and single property the production isolated service receives.
@@ -416,6 +416,9 @@ def main():
         canonical=s.update_quota_read(quota,uid)
         assert canonical['last_reset_epoch_secs']==1700000000
         s.update_quota_preserve(seed,quota,uid)
+        # The next Fresh account can reuse this UID. Its ownership scan must
+        # not see files from the completed synthetic rehearsal.
+        engine.discard_private(private)
         print('TWM_SYNTHETIC_QUOTA_CANONICALIZED_OK separate CI-only user state; two isolated runtime cycles',flush=True)
         sys.path.insert(0,str(ROOT/'tests'))
         import update_isolation_guest
