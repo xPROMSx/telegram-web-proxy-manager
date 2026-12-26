@@ -357,6 +357,9 @@ check_manager
     s.update_run([str(hook)])
     bash('acme_probe')
     with socket.socket() as neighbor:
+        # SNI just closed real TLS connections. Reuse TIME_WAIT, never
+        # a live listener (Uninstall must already have closed the socket).
+        neighbor.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         neighbor.bind(('127.0.0.1',7444))
         neighbor.listen()
         cli(install,600)
