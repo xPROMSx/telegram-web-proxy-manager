@@ -1456,7 +1456,7 @@ repair_manager() {
     helper runtime-contract "$CONFIG" "$DATA" || ui_die 'Config validation failed; no repair attempted' 'Конфигурация не прошла проверку; восстановление служб не запускалось'
     nginx_test || ui_die 'Nginx validation failed; no repair attempted' 'Nginx не прошёл проверку; восстановление служб не запускалось'
     backup_begin
-    cp -a "$CONFIG" "$BACKUP/config.toml"
+    install -m 0600 "$CONFIG" "$BACKUP/config.toml"
     cp -a "$UNIT" "$BACKUP/telemt.service"
     backup_nginx_context
     ui_info 'Managed files verified. Restarting Telemt and reloading validated Nginx.' 'Файлы установки проверены. Перезапускаем Telemt и перечитываем проверенную конфигурацию Nginx.'

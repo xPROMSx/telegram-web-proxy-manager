@@ -130,6 +130,9 @@ grep -q 'Check result: OK' "$sandbox/check.log"
 CONFIG="$sandbox/telemt.toml" UNIT="$sandbox/telemt.service" BACKUP="$sandbox/backup"
 DATA="$sandbox/data" SITE_PORT=18081 PUBLIC_IP=192.0.2.1
 generate_config "$(openssl rand -hex 16)" >"$CONFIG"
+# Model the real root:telemt TOML. Retained copies cannot share the group
+# that Uninstall checks for foreign files before removing the account.
+chown 0:424242 "$CONFIG"; chmod 0640 "$CONFIG"
 printf 'fixture unit\n' >"$UNIT"; mkdir "$BACKUP"
 backup_begin() { return 0; }
 backup_nginx_context() { return 0; }
@@ -143,6 +146,9 @@ for action in update_manager repair_manager; do
     grep -q '^Standalone Certbot renewal requires free TCP port 80' "$sandbox/action.log"
 done
 [[ -f $sandbox/delegated && -f $sandbox/restarted ]]
+cmp "$CONFIG" "$BACKUP/config.toml"
+[[ $(stat -c '%u:%g:%a' "$CONFIG") == 0:424242:640 ]]
+[[ $(stat -c '%u:%g:%a' "$BACKUP/config.toml") == 0:0:600 ]] || die 'Repair backup retains the managed group or unsafe mode'
 printf 'ok - Check, Update and Repair continue after standalone port-80 warnings\n'
 openssl req -x509 -key "$CERT_ROOT/live/$DOMAIN/privkey.pem" -days 1 -subj "/CN=$DOMAIN" \
     -addext "subjectAltName=DNS:$DOMAIN" -out "$CERT_ROOT/live/$DOMAIN/fullchain.pem" >/dev/null 2>&1

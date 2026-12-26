@@ -354,6 +354,10 @@ Generated TOML/unit remain unchanged in 0.2.0: explicit inline control `true`,
 tracked mode, default POST carrier and AF_NETLINK are retained. The additional
 exact manager-owned systemd drop-in and root recovery unit implement the start gate.
 
+Repair keeps the TOML backup as root:root 0600. A copy with the live
+Telemt group outside managed paths would block the Uninstall ownership scan.
+Earlier backups are unchanged and require administrator review on conflict.
+
 Fresh Install and Uninstall backups remain under
 `/root/telemt-backups/TIMESTAMP.RANDOM/`, 0700. `files.tsv`, `nginx-plan.json` and
 `nginx-snapshot/` record prior files and Nginx bytes. They may contain secrets.

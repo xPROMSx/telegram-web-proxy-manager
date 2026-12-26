@@ -286,6 +286,11 @@ check_manager
             for message in re.findall(r"\b(?:ui_)?die '([^'\n]+)'",Path(manager).read_text()):
                 if message.encode() in raw:
                     print('TWM_FRESH_FAILURE_CATEGORY '+message,flush=True)
+            # Only report source line numbers for fixed safety reasons.
+            for number,line in enumerate((MANAGER/'lib/safety.py').read_text().splitlines(),1):
+                if any(('Safety validation failed ('+message+')').encode() in raw
+                       for message in re.findall(r"['\"]([A-Za-z][A-Za-z /_-]+)['\"]",line)):
+                    print('TWM_SAFETY_SITE safety.py:'+str(number),flush=True)
             for location in re.findall(rb"Safety validation failed \(([a-z_]+:[0-9]+)\)",raw):
                 print('TWM_SAFETY_SITE '+location.decode(),flush=True)
             raise
@@ -454,6 +459,9 @@ def main():
         engine=s.UpdateEngine(); engine.systemd.stop(candidate=True)
         journal=engine.journal.read(); trees=layout.trees(journal['transaction_id']); index=engine.snapshot_index()
         engine.rename(layout.data,trees/'previous-accepted-fixture')
+        # This fixture was added after commit-time normalization. Retain its
+        # bytes without keeping the old account alive outside managed DATA.
+        engine.normalize(trees/'previous-accepted-fixture')
         old=journal['old']['receipt']
         engine.tree.clone(trees/'old',layout.data,index,normalized=True)
         engine.publish_binary(layout.backup(journal['transaction_id'])/'old-binary',old['binary'])
