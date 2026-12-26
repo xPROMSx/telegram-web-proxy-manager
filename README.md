@@ -13,7 +13,7 @@ TWPM настроит HTTPS, создаст сайт-прикрытие и вы�
 
 ![Telegram Web Proxy Manager на VPS с Ubuntu. В Telegram работает прокси, а в браузере открывается сайт-прикрытие](docs/assets/readme/hero-ru.webp)
 
-[![Проверки](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
+[![Downloads](https://img.shields.io/github/downloads/xPROMSx/telegram-web-proxy-manager/total?label=Downloads)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases)
 [![Релиз](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)

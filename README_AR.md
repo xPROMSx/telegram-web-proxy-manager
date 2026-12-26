@@ -2,185 +2,227 @@
 
 [🇷🇺 Русский](README.md) · [🇬🇧 English](README.en.md) · 🇪🇬 **العربية** · [🇮🇷 فارسی](README_FA.md) · [🇨🇳 简体中文](README_ZH_CN.md) · [🇪🇸 Español](README_ES.md) · [🇹🇷 Türkçe](README_TR.md)
 
-![Telegram Web Proxy Manager: بروكسي Telegram WEB على VPS باستخدام Telemt وHTTPS وNginx وSOCKS5 وموقع تمويه](docs/assets/readme/hero-en.webp)
+# Telegram Web Proxy Manager — بروكسي تيليجرام خاص بك على خادم VPS
 
-# Telegram Web Proxy Manager — بروكسي Telegram WEB خاص بك على خادم Ubuntu VPS
-
-**TELEMT · NGINX · HTTPS · موقع تمويه · SOCKS5 · تحديثات آمنة**
-
-خادم VPS واحد، ونطاق مستقل، ورابط جاهز للاتصال عبر Telegram.
+**للبدء، تحتاج إلى خادم VPS يعمل بنظام Ubuntu واسم نطاق أو نطاق فرعي غير مستخدم.**<br>
+يتولى TWPM إعداد HTTPS وإنشاء موقع تمويه، ثم يمنحك رابطًا جاهزًا للاتصال عبر تيليجرام.
 
 [![تثبيت](https://img.shields.io/badge/%D8%AA%D8%AB%D8%A8%D9%8A%D8%AA-DC6250?style=for-the-badge)](#-البدء-السريع)
 [![تحديث](https://img.shields.io/badge/%D8%AA%D8%AD%D8%AF%D9%8A%D8%AB-268E9C?style=for-the-badge)](#-التحديثات-والصيانة)
 [![الوثائق](https://img.shields.io/badge/%D8%A7%D9%84%D9%88%D8%AB%D8%A7%D8%A6%D9%82-384F75?style=for-the-badge)](#-الوثائق)
 
-[![الفحوصات](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml/badge.svg)](https://github.com/xPROMSx/telegram-web-proxy-manager/actions/workflows/checks.yml)
-![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
+![بروكسي تيليجرام على خادم Ubuntu مع موقع تمويه يظهر عند فتح النطاق في المتصفح](docs/assets/readme/hero-en.webp)
+
+[![Downloads](https://img.shields.io/github/downloads/xPROMSx/telegram-web-proxy-manager/total?label=Downloads)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases)
 [![الإصدار](https://img.shields.io/github/v/release/xPROMSx/telegram-web-proxy-manager)](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest)
+![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-49617B)](LICENSE)
 
-[📦 الإصدارات](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [⚙️ 3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) · [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite) · [❤️ دعم المشروع](#-دعم-التطوير) · [🐛 الإبلاغ عن مشكلة](https://github.com/xPROMSx/telegram-web-proxy-manager/issues) · [💬 التواصل](https://t.me/promsdev)
-
-<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
-  <picture>
-    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
-    <img src="docs/assets/readme/premium-en.svg" width="900" alt="تعرّف على VPS PREMIUM MANAGER">
-  </picture>
-</a>
+[المزايا](#-مزايا-twpm-20) · [التثبيت](#-البدء-السريع) · [أمثلة المواقع](#-أمثلة-على-مواقع-التمويه) · [التحديثات](#-التحديثات-والصيانة) · [الأسئلة الشائعة](#-الأسئلة-الشائعة) · [تيليجرام](https://t.me/promsdev)
 
 </div>
 
-**Telegram Web Proxy Manager (TWPM)** أداة مجانية ومفتوحة المصدر لتثبيت بروكسي Telegram WEB خاص بك على خادم VPS يعمل بنظام Ubuntu وصيانته. تثبّت الأداة [Telemt](https://github.com/telemt/telemt)، وتتكامل مع Nginx الموجود بالفعل بإعداد توجيه مدعوم حسب النطاق، وتحصل على شهادة Let's Encrypt أو تعيد استخدام شهادة تم التحقق منها، وتنشئ موقع تمويه متكاملًا متعدد الصفحات. بعد نجاح التثبيت تحصل على رابط جاهز لإضافة البروكسي إلى Telegram.
+<div dir="rtl">
 
-بدلًا من إعداد Telemt وHTTPS والموقع يدويًا، يمكنك إدارة البروكسي من قائمة واحدة في الطرفية. تتوفر تحديثات Telemt مع التحقق من الإصدار الجديد وإمكانية الرجوع إلى الإصدار السابق، والاتصال بخوادم Telegram مباشرة أو عبر SOCKS5 اختياري، وفحص الحالة وإزالة التثبيت المُدار.
+يتيح لك **TWPM** تثبيت بروكسي Telegram WEB على خادمك باستخدام [Telemt](https://github.com/telemt/telemt). تتوفر القائمة بالإنجليزية والروسية. جميع المزايا مجانية والمشروع [مفتوح المصدر](LICENSE).
 
-يمكن استخدام TWPM مع [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx) أو [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite)، أو بشكل مستقل مع إعداد Nginx آخر مدعوم. يمكن للمشاريع مشاركة خادم VPS واحد مع الاحتفاظ بإدارة مستقلة لخدماتها وإعداداتها وبياناتها.
+في تيليجرام، تتصل بالبروكسي عبر رابطك الخاص. أما من يفتح النطاق في متصفح الويب فيرى [موقعًا متعدد الصفحات](#-أمثلة-على-مواقع-التمويه) يضم نصوصًا ورسومًا توضيحية.
 
-> [!IMPORTANT]
-> **الإصدار v2.0.0 مرشح للنشر.** تعرض القائمة تثبيت حزمة Nginx من Ubuntu بعد موافقتك. يستقبل Nginx اتصالات HTTPS مباشرة على 443 أو يستخدم ملفي include في موجّه SNI الحالي. تبقى المواقع محفوظة. يتطلب الإصدار المنشور v1.3.6 إعداد SNI مسبقًا.
->
-> في Nginx 1.24 يفعّل HTTPS المباشر بروتوكول HTTP/2 أيضًا للمواقع التي تشترك في العنوان نفسه حتى إزالة TWPM. [التفاصيل](docs/OPERATIONS.md#direct-https).
+<div align="center">
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+  <picture>
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
+    <img src="docs/assets/readme/premium-en.svg" width="900" alt="يجمع VPS PREMIUM MANAGER بين 3X-UI AUTO NGINX وXRAY AUTO LITE وTelegram Web Proxy Manager">
+  </picture>
+</a>
+</div>
 
-## ✨ المزايا
+## ✨ مزايا TWPM 2.0
 
-- **بروكسي Telegram WEB جاهز للاستخدام.** تضبط الأداة Telemt وHTTPS، وتعرض رابط الاتصال في Telegram بعد التثبيت.
-- **موقع تمويه متكامل.** ثلاثة مواضيع أصلية، وأسماء وألوان ونصوص ورسوم مخصّصة، وصفحات متعددة وتنقّل وتصميم مناسب للهواتف.
-- **نطاقك الخاص وNginx الموجود.** شهادة Let's Encrypt، وتوجيه SNI، والعمل إلى جانب خدمات أخرى على TCP/443.
-- **تحديثات دون إعادة التثبيت.** تتحقق Universal Update من الإصدار الرسمي لـ Telemt وتوافقه، مع آلية للرجوع إلى الإصدار السابق والحفاظ على البيانات والإعدادات والمفاتيح السرية والشهادات والموقع.
-- **اتصال مباشر أو SOCKS5.** يمكنك اختيار مسار اتصال VPS بخوادم Telegram؛ استخدام بروكسي وسيط اختياري حسب الحاجة.
-- **إدارة بسيطة.** قائمة طرفية بالروسية والإنجليزية للتثبيت والتحديث والفحص وإعادة تشغيل الخدمات بعد التحقق منها وعرض الرابط والإزالة.
+**يمكنك الآن تثبيت بروكسي تيليجرام على خادم VPS جديد لا يعمل عليه سوى Ubuntu.** يختار TWPM تلقائيًا طريقة إعداد Nginx المناسبة لخادمك. لا تحتاج إلى تثبيت 3X-UI أو Xray أو Docker.
+
+| الميزة | ما الذي تحصل عليه؟ |
+|---|---|
+| 🚀 تثبيت مستقل | إذا لم يكن Nginx مثبتًا، يعرض عليك TWPM تثبيته من مستودعات Ubuntu. |
+| 🌐 موقع تمويه | واحد من [ثلاثة تصاميم](#-أمثلة-على-مواقع-التمويه) بمظهر خاص يتكيف مع شاشة الهاتف. |
+| 🔒 HTTPS | شهادة من Let's Encrypt تتجدد تلقائيًا، مع دعم الاتصالات الواردة عبر IPv4 وIPv6. |
+| 📱 الاتصال | رابط واحد لإضافة البروكسي إلى تيليجرام على الهاتف والحاسوب. |
+| 🔄 تحديث Telemt | التحقق من التوافق وإمكانية الرجوع إلى الإصدار السابق عند فشل التحديث، مع الحفاظ على الموقع والإعدادات ورابط الاتصال. |
+| 🧩 التوافق | يمكن للبروكسي مشاركة المنفذ 443 مع مواقع أخرى على Nginx أو مع [3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) أو [XRAY AUTO LITE](https://github.com/xPROMSx/Xray-Auto-Lite). |
 
 <a id="quick-start"></a>
 
 ## 🚀 البدء السريع
 
-استخدم Ubuntu 24.04 أو 26.04 مع صلاحيات root ونطاق غير مستخدم له سجل A واحد يشير إلى IPv4 العام. في الإصدار 2.0.0 يجب أن تشير جميع سجلات AAAA الاختيارية إلى عناوين IPv6 عامة متاحة على هذا الخادم. يتطلب الإصدار 1.3.6 نطاقًا بلا سجل AAAA. اسمح بالوصول إلى TCP/80 للشهادة وTCP/443 للبروكسي.
+### 1. إعداد الخادم والنطاق الفرعي
+
+استخدم **Ubuntu 24.04 LTS** أو **Ubuntu 26.04 LTS** مع systemd على معمارية `x86_64` أو `ARM64`. تحتاج إلى عنوان IPv4 عام وإمكانية الدخول إلى الخادم عبر SSH بصلاحيات root.
+
+لنفترض أن موقعك يعمل على `example.com`. يمكنك تخصيص نطاق فرعي غير مستخدم مثل `tg.example.com` للبروكسي من دون شراء نطاق آخر.
+
+1. في إعدادات DNS لنطاقك، أنشئ سجلًا واحدًا من النوع **A**. في مثالنا، اكتب `tg` في خانة الاسم وأدخل عنوان IPv4 العام لخادمك في خانة القيمة.
+2. اسمح باتصالات TCP الواردة على المنفذ **80** لإصدار الشهادة وتجديدها، وعلى المنفذ **443** لاتصالات HTTPS والبروكسي.
+3. انتظر حتى يشير النطاق الفرعي إلى خادمك. عند التثبيت، أدخل اسم نطاقك الفرعي الفعلي بدلًا من `tg.example.com`.
+
+<details>
+<summary><strong>لدي سجل AAAA. ما الذي يجب التحقق منه؟</strong></summary>
+
+دعم IPv6 اختياري. إذا كان لديك سجل AAAA واحد أو أكثر، فيجب أن يشير كل سجل إلى عنوان IPv6 مُعيّن لهذا الخادم. اسمح باتصالات IPv6 الواردة على منفذي TCP رقم 80 و443 أيضًا. يتحقق TWPM من العناوين أثناء التثبيت. يظل عنوان IPv4 العام وسجل A مطلوبين في جميع الحالات.
+
+</details>
+
+إذا كنت تنوي استخدام [AUTO أو LITE](#-الأسئلة-الشائعة)، فثبّت المشروع الذي اخترته أولًا. لا تزال قوائم هذين المشروعين تشغّل TWPM 1.3.6. لتثبيت TWPM 2.0 استخدم الأمر أدناه.
 
 > [!IMPORTANT]
-> يجب أن يكون نطاق بروكسي Telegram **غير مستخدم**. لا تستخدم نطاق لوحة 3X-UI أو REALITY أو Vision أو موقع آخر موجود على Nginx.
+> **هل تستخدم TWPM 1.x بالفعل؟** يتطلب الانتقال إلى الإصدار 2.0 تثبيتًا جديدًا. قبل إزالة البروكسي، أنشئ نسخة احتياطية واقرأ [دليل الانتقال من الإصدار 1.x](docs/OPERATIONS.md#switching-from-1x-to-20). لن تنتقل بيانات Telemt ولا مفتاح الوصول السري ولا رابط الاتصال. أضف البروكسي إلى تيليجرام من جديد بعد التثبيت.
 
-للانتقال من 1.x أزل البروكسي من القائمة ثم تحقّق من ملفي المدير وأمري التشغيل واحذفها وأعد التثبيت. لا تنتقل بيانات DATA أو السر أو الرابط. [1.x → 2.0](docs/OPERATIONS.md#switching-from-1x-to-20)
+### 2. تثبيت بروكسي تيليجرام على Ubuntu
 
-الخيار 4 في AUTO والخيار 3 في LITE مثبّتان على **v1.3.6**. شغّل TWPM مباشرة للإصدار 2.0. يثبّت الأمر أدناه أحدث إصدار مستقر. بعد نشر 2.0 اختر **Install Telegram proxy**.
+اتصل بالخادم عبر SSH ونفّذ الأمر التالي في Bash بصلاحيات root. سيُنزّل برنامج التثبيت [أحدث إصدار مستقر من TWPM](https://github.com/xPROMSx/telegram-web-proxy-manager/releases/latest) ويتحقق من الملفات ثم يفتح القائمة.
+
+<div dir="ltr">
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/main/install.sh)
 ```
 
-عند التشغيل اختر **1 — English** أو **2 — Русский**. واجهة المدير متاحة بهاتين اللغتين، ثم تظهر القائمة الرئيسية التالية (الأسماء أدناه كما تظهر في الواجهة الإنجليزية):
+</div>
 
-- **1 — Install Telegram proxy:** تثبيت جديد أو فحص تثبيت قائم دون إعادة تثبيته.
-- **2 — Update Telemt:** البحث عن تحديث لمحرك البروكسي وتثبيته بأمان.
-- **3 — Check status:** فحص حالة التشغيل دون تغيير الإعدادات.
-- **4 — Check and restart services:** التحقق من الإعدادات وإعادة تشغيل Telemt وإعادة تحميل إعداد Nginx.
-- **5 — Show connection link:** عرض رابط إضافة البروكسي إلى Telegram مرة أخرى.
-- **6 — Uninstall Telegram proxy:** إزالة التثبيت الذي يديره البرنامج بعد التأكيد.
-- **0 — Exit:** الخروج.
+اختر <span dir="ltr">**1. English**</span> ثم <span dir="ltr">**1. Install Telegram proxy**</span>.
 
-للتثبيت لأول مرة، اختر **1 — Install Telegram proxy**. سيطلب المدير بالتتابع:
+1. **الحزم.** إذا اقترح TWPM تثبيت حزم Ubuntu الناقصة، فراجع القائمة ثم أكّد التثبيت.
+2. **النطاق.** أدخل اسم النطاق الفرعي من دون `https://` أو مسار. في مثالنا نكتب `tg.example.com`.
+3. **عنوان IPv4.** قارن العنوان المقترح بالعنوان في سجل A. إذا تطابقا فاضغط **Enter**. يمكنك إدخال عنوان الخادم يدويًا عند الحاجة.
+4. **خيار SOCKS5.** اضغط **Enter** ليتصل الخادم بتيليجرام مباشرة. إذا كنت تحتاج إلى بروكسي وسيط، فاختر **Y** وأدخل عنوان بروكسي SOCKS5 الذي أعددته مسبقًا ورقم منفذه.
+5. **الشهادة.** عند التسجيل لأول مرة في Let's Encrypt، أدخل بريدك الإلكتروني وأكّد موافقتك على شروط الخدمة.
 
-1. **WEB proxy domain (نطاق البروكسي).** أدخل نطاقًا أو نطاقًا فرعيًا مستقلًا أعددته مسبقًا ولم يُستخدم بعد.
-2. **Public IPv4 (عنوان IPv4 العام).** سيحاول المدير اكتشاف عنوان IP لخادم VPS تلقائيًا. قارنه بعنوان IPv4 الصحيح للخادم وسجل DNS A للنطاق. إذا كان صحيحًا، اضغط **Enter** فقط. وإذا فشل الاكتشاف أو ظهر عنوان خاطئ، فأدخل العنوان الصحيح يدويًا.
-3. **Use SOCKS5 upstream? [y/N] (استخدام SOCKS5؟)** SOCKS5 بروكسي وسيط اختياري يتيح لخادم VPS الوصول إلى خوادم Telegram. **إذا كان خادمك يصل إلى Telegram مباشرة، فلا تحتاج إلى SOCKS5: اضغط Enter أو اختر N.** إذا تعذّر الاتصال المباشر، فأعدّ بروكسي SOCKS5 صالحًا للعمل *قبل التثبيت*، ثم اختر **Y** وأدخل عنوانه والمنفذ. **لا تعرف ما هو SOCKS5؟ اختر N.**
+### 3. الاتصال بالبروكسي في تيليجرام
 
-بعد التثبيت، يجهّز المدير HTTPS وموقع التمويه ويعرض رابط `tg://webproxy?...` جاهزًا لإضافة البروكسي إلى Telegram.
+بعد نجاح التثبيت، يظهر في الطرفية رابط بالصيغة <span dir="ltr">`tg://webproxy?...`</span>. افتحه في تيليجرام وأكّد الاتصال. تحقّق من أن حالة البروكسي تشير إلى نجاح الاتصال، ثم أرسل رسالة تجريبية إلى «الرسائل المحفوظة».
 
-للإدارة لاحقًا، شغّل:
+> [!CAUTION]
+> **كل من يملك الرابط يستطيع استخدام البروكسي الخاص بك.** حافظ على سرية الرابط وأخفِه في لقطات الشاشة وتقارير الأخطاء.
+
+## 🌐 أمثلة على مواقع التمويه
+
+يختار TWPM عند التثبيت تصميمًا من بين ثلاثة تصاميم، ويحدد اسم الموقع وألوانه. تعرض الصور التالية مواقع أنشأها الإصدار 2.0.0. اضغط على أي صورة لعرضها بالحجم الكامل.
+
+<p align="center">
+  <a href="docs/assets/readme/site-botanical.png"><img src="docs/assets/readme/site-botanical.png" width="248" alt="Fern &amp; Window، مجلة عن العناية بالنباتات"></a>
+  <a href="docs/assets/readme/site-night-sky.png"><img src="docs/assets/readme/site-night-sky.png" width="248" alt="Night Atlas، دليل لمراقبة السماء ليلًا"></a>
+  <a href="docs/assets/readme/site-kitchen.png"><img src="docs/assets/readme/site-kitchen.png" width="248" alt="Salt &amp; Season، موقع للطبخ المنزلي"></a>
+</p>
+
+<div align="center">
+
+[مجلة النباتات](docs/assets/readme/site-botanical.png) · [السماء ليلًا](docs/assets/readme/site-night-sky.png) · [الطبخ المنزلي](docs/assets/readme/site-kitchen.png)
+
+</div>
+
+<details>
+<summary><strong>ماذا يتضمن الموقع وأين تُحفظ ملفاته؟</strong></summary>
+
+![موقع تمويه من TWPM بثلاثة تصاميم ورسوم محلية وتنسيق مناسب لشاشات الهواتف](docs/assets/readme/cover-site-en.webp)
+
+يضم الموقع صفحة رئيسية وأربع صفحات متخصصة وقائمة للتنقل بينها. تُحفظ الملفات الأحد عشر كلها على خادمك، بما فيها ملفات التنسيق والرسوم التوضيحية. لا يحتاج الموقع إلى موارد خارجية، ويحتفظ بتصميمه عند تحديث Telemt.
+
+</details>
+
+## 🔄 التحديثات والصيانة
+
+لفتح القائمة مرة أخرى، نفّذ هذا الأمر على الخادم بصلاحيات root.
+
+<div dir="ltr">
 
 ```bash
 telegram-web-proxy-manager
 ```
 
-> [!CAUTION]
-> يحتوي رابط الاتصال بـ Telegram على مفتاح وصول خاص إلى البروكسي. لا تنشره أو تشاركه مع أشخاص آخرين.
+</div>
 
-## 🌐 مواقع التمويه وNginx
+| خيار القائمة | ما الذي يفعله TWPM؟ |
+|---|---|
+| <span dir="ltr">**1. Install Telegram proxy**</span> | يثبّت البروكسي أو يتحقق من التثبيت الحالي. |
+| <span dir="ltr">**2. Update Telemt**</span> | يتحقق من الإصدار الجديد ويحدّث محرك البروكسي من دون إعادة التثبيت. |
+| <span dir="ltr">**3. Check status**</span> | يفحص عمل البروكسي من دون تغيير الإعدادات. |
+| <span dir="ltr">**4. Check and restart services**</span> | يتحقق من الإعدادات ويعيد تشغيل Telemt ويطبّق إعدادات Nginx. |
+| <span dir="ltr">**5. Show connection link**</span> | يعرض رابط الاتصال الحالي لإضافة البروكسي إلى جهاز آخر. |
+| <span dir="ltr">**6. Uninstall Telegram proxy**</span> | يزيل البروكسي وبياناته بعد تأكيدك. يبقى Nginx وTWPM على الخادم. |
 
-![موقع تمويه متكامل: ثلاثة مواضيع أصلية و11 ملفًا محليًا وتصميم مناسب للهواتف](docs/assets/readme/cover-site-en.webp)
+![تحديث Telemt من الإصدارات الرسمية مع فحص التوافق وإمكانية الرجوع إلى الإصدار السابق](docs/assets/readme/telemt-updates-en.webp)
 
-**موقع متكامل بدلًا من صفحة افتراضية بسيطة.** ينشئ TWPM تلقائيًا أحد التصاميم الأصلية الثلاثة عند التثبيت الجديد:
+**تحديث البروكسي.** يثبّت TWPM 2.0.0 الإصدار **Telemt 3.5.16**. عند اختيار البند **2**، يتحقق TWPM من توافق أحدث إصدار رسمي مستقر من Telemt مع إعداداتك. يحافظ التحديث على الموقع والشهادة ورابط الاتصال. إذا فشل التحديث، يمكن الرجوع إلى آخر إصدار كان يعمل مع الاحتفاظ بالبيانات.
 
-- **Botanical Journal** — مجلة عن النباتات.
-- **Night Sky Guide** — دليل للسماء الليلية.
-- **Home Kitchen** — موقع عن الطبخ المنزلي.
+**تحديث المدير.** لتحديث TWPM نفسه ضمن سلسلة الإصدارات 2.x، أعد تنفيذ [أمر التثبيت](#2-تثبيت-بروكسي-تيليجرام-على-ubuntu). لن يتغير إصدار Telemt.
 
-يحتوي كل تصميم على **11 ملفًا محليًا** تشمل عدة صفحات وتنسيقات ورسومات. يتوافق الموقع مع الهواتف، ولا يحتاج إلى موارد خارجية، ويحصل على مظهر مخصّص لكل تثبيت. يبقى التصميم كما هو أثناء التحديثات والصيانة؛ ولا تُستبدل مواقع التثبيتات القديمة.
+## ❓ الأسئلة الشائعة
 
-**يعمل الموقع والبروكسي عبر Nginx المثبت مسبقًا.** لا حاجة إلى Docker أو خادم ويب إضافي.
+<details>
+<summary><strong>هل يمكن تثبيت بروكسي تيليجرام على خادم يعمل عليه Nginx بالفعل؟</strong></summary>
 
-## 🤝 التكامل مع 3X-UI AUTO NGINX
+نعم، إذا كانت الإعدادات متوافقة. خصص للبروكسي نطاقًا فرعيًا غير مستخدم. لا تستخدم اسم نطاق موقع قائم أو لوحة 3X-UI أو نطاقًا مخصصًا لـ REALITY أو Vision.
 
-**مشروعان مستقلان وبنية متوافقة.** يتولى [3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) تثبيت 3X-UI/Xray وإدارتهما وإعداد Nginx المشترك. ويضيف **Telegram Web Proxy Manager** بروكسي Telegram WEB مستقلًا باستخدام توجيه Nginx المدعوم ونطاق خاص به.
+لا يحتاج HTTPS المباشر إلى وحدة Stream أو المنفذ 7444. إذا كانت خدمة أخرى تشغل المنفذ المطلوب، أو إذا كان من الممكن أن يحل البروكسي محل الموقع الافتراضي، فسيوقف TWPM التثبيت ويوضح السبب.
 
-- إذا كنت تستخدم المشروعين فثبّت AUTO أو LITE أولًا. تبقى سياسة جدار الحماية ومصادر APT دون تغيير.
-- **مشاركة TCP/443:** يتيح توجيه SNI تشغيل الخدمات على VPS واحد دون استبدال مسارات 3X-UI الموجودة.
-- **صيانة مستقلة:** يدير TWPM خدمة Telemt والموقع والشهادات الخاصة به، دون الاستحواذ على إعدادات 3X-UI أو بياناته.
-- **التوافق مع Backup v3:** يتعرف الإصدار الحالي من 3X-UI AUTO NGINX على إعدادات TWPM القياسية. لكن نسخة 3X-UI الاحتياطية **لا تغني عن نسخ بيانات Telemt نفسها احتياطيًا**.
+في Nginx 1.24، يؤدي استخدام HTTPS المباشر إلى تفعيل HTTP/2 أيضًا للمواقع الأخرى التي تشترك في عنوان IP نفسه والمنفذ 443. [المزيد عن التوافق مع Nginx](docs/OPERATIONS.md#direct-https).
 
-**SNI** · **تُدعم إعدادات Nginx الأخرى** إذا كانت مطابقة لأنماط stream/SNI المعروفة لدى TWPM، بما فيها بعض الإعدادات ذات ملفات `include` المنفصلة. لا يعيد المدير تهيئة إعدادات Nginx التعسفية؛ بل يرفض بأمان الإعدادات غير المدعومة أو المتعارضة. [المتطلبات التقنية](docs/OPERATIONS.md#nginx-requirements).
+</details>
 
-يدعم TWPM أيضًا [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) عند استخدام إعداد Nginx متوافق وعلى نظام Ubuntu مدعوم.
+<details>
+<summary><strong>كيف أستخدم TWPM مع 3X-UI AUTO NGINX أو XRAY AUTO LITE؟</strong></summary>
 
-> [!IMPORTANT]
-> يدعم TWPM نظامي **Ubuntu 24.04 و26.04**. دعم Debian في 3X-UI AUTO NGINX لا يعني أن Telegram Web Proxy Manager يدعم Debian.
+ثبّت AUTO أو LITE أولًا، ثم [شغّل TWPM مباشرة](#2-تثبيت-بروكسي-تيليجرام-على-ubuntu). خصص للبروكسي نطاقًا فرعيًا مستقلًا.
 
-## 🔄 التحديثات والصيانة
+يستخدم TWPM آلية التوجيه الحالية حسب اسم النطاق (SNI). عند وجود سجل AAAA، يجب أن تقبل هذه الآلية الاتصالات عبر IPv6 أيضًا. يدير كل مشروع خدماته وبياناته بشكل مستقل. لا تغني النسخة الاحتياطية من 3X-UI عن نسخ بيانات Telemt احتياطيًا.
 
-![تحديثات Telemt: التحقق من الإصدارات الرسمية وإمكانية الرجوع إلى الإصدار السابق](docs/assets/readme/telemt-updates-en.webp)
+</details>
 
-عند التثبيت لأول مرة، يثبّت المدير إصدارًا موثوقًا منه من Telemt. تبحث **Universal Update** بصورة مستقلة عن أحدث إصدار رسمي مستقر ومتوافق وتتحقق منه قبل تفعيله. وعند فشل التحديث، تتوفر آلية للعودة إلى الإصدار السابق العامل مع الحفاظ على الحالة والبيانات.
+<details>
+<summary><strong>كيف أضيف البروكسي إلى هاتف أو حاسوب آخر؟</strong></summary>
 
-تحديث **TWPM نفسه** وتحديث **Telemt** عمليتان منفصلتان. لا تعيد الصيانة المعتادة إنشاء الموقع أو ضبط المفاتيح السرية أو نقل التثبيتات القديمة إلى إعداد جديد دون موافقة.
+من [قائمة TWPM](#-التحديثات-والصيانة) اختر <span dir="ltr">**5. Show connection link**</span>. افتح الرابط في تيليجرام على الجهاز الآخر. لا حاجة إلى إعادة تثبيت البروكسي.
 
-يمكنك فحص حالة التثبيت من القائمة أو إعادة تشغيل الخدمات عند الحاجة بعد التحقق من إعداداتها. لا تعيد هذه الوظيفة إنشاء الإعدادات غير المعروفة أو المعدّلة تلقائيًا. لا تؤثر الإزالة إلا على العناصر التي ثبت أنها تابعة للمدير، ويتطلب حذف الشهادات تأكيدًا منفصلًا.
+</details>
 
-## ⚙️ المتطلبات والاختبارات
+<details>
+<summary><strong>ماذا يحدث للشهادة بعد إزالة البروكسي؟</strong></summary>
 
-- **النظام:** Ubuntu 24.04 / 26.04، ومعمارية x86_64 أو ARM64، وصلاحيات root وخدمة systemd.
-- **الشبكة:** نطاق أو نطاق فرعي مستقل، وسجل DNS A صحيح، وإتاحة منافذ TCP المطلوبة.
-- **Nginx** · [v1.3.6 · SNI / v2.0.0 · HTTPS, SNI](docs/OPERATIONS.md#nginx-requirements)
-- **Telemt:** يثبّته TWPM؛ ويستخدم التثبيت الجديد الإصدار الأساسي الموثوق **3.5.16**، بينما تعمل Universal Update بصورة مستقلة.
+يحتفظ TWPM افتراضيًا بالشهادة وإعدادات تجديدها التلقائي. عند إعادة التثبيت على النطاق نفسه، يفحص TWPM الشهادة وإعدادات التجديد. إذا كانت مناسبة فلن تحتاج إلى إصدار شهادة جديدة. يتطلب حذف الشهادة تأكيدًا منفصلًا.
 
-يخضع المشروع لاختبارات تلقائية وتكاملية على إصدارات Ubuntu المدعومة، بما فيها اختبارات فعلية لـ Nginx وTelemt. تتطلب إعدادات Nginx غير القياسية فحص توافق مستقلًا. [نطاق الاختبارات وحدودها](docs/CI-COVERAGE.md).
+</details>
 
-نجاح فحص HTTPS أو WEB يؤكد السيناريو الذي تم اختباره فقط، ولا يضمن مقاومة الحجب أو الفحص العميق للحزم (DPI).
+<details>
+<summary><strong>يفتح الموقع لكن تيليجرام لا يتصل بالبروكسي. ماذا أفعل؟</strong></summary>
 
-## 📖 الوثائق
+تأكد من أن الرابط المضاف في تيليجرام يطابق الرابط الحالي الذي يعرضه البند **5**. افحص حالة البروكسي عبر البند **3**. فتح الموقع يؤكد أن HTTPS يعمل، لكنه لا يضمن إمكانية الاتصال بتيليجرام من شبكتك.
 
-- [التشغيل والتوافق مع Nginx والاستعادة](docs/OPERATIONS.md)
-- [نطاق الاختبارات وحدودها](docs/CI-COVERAGE.md)
-- [مصادر Telemt وأمان التحديثات](docs/UPSTREAM.md)
-- [رخصة GPL-3.0](LICENSE)
-
-## 💬 المجتمع والتواصل
-
-تابع أخبار مشاريع xPROMSx عبر [قناة Telegram ‏@promsdev](https://t.me/promsdev). أرسل الأسئلة والاقتراحات عبر [رسائل القناة](https://t.me/promsdev?direct)، وبلّغ عن الأخطاء عبر [GitHub Issues](https://github.com/xPROMSx/telegram-web-proxy-manager/issues).
+</details>
 
 ## 💎 VPS PREMIUM MANAGER
 
-أدر خادم VPS من قائمة واحدة تجمع بين 3X-UI AUTO NGINX وXRAY AUTO LITE وTelegram Web Proxy Manager.
+هل تريد إدارة 3X-UI وXray وبروكسي تيليجرام وAdGuard Home من قائمة واحدة؟ يجمع [VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) المشاريع الثلاثة في مدير واحد. يحصل المشتركون على التحديثات الرئيسية مبكرًا، ويمكنهم طلب الدعم من مجتمع خاص بالمشتركين.
 
-- ميزات حصرية لمشتركي Premium
-- وصول مبكر إلى التحديثات الرئيسية
-- مجتمع خاص ودعم فني
-- المشاركة في اختيار الميزات القادمة
+## 📖 الوثائق
 
-تظل الإصدارات المستقلة متاحة مجانًا دون اشتراك.
+- [التثبيت ومتطلبات Nginx والاستعادة](docs/OPERATIONS.md)
+- [مصادر Telemt والتحقق من التحديثات](docs/UPSTREAM.md)
+- [نطاق الاختبارات والقيود المعروفة](docs/CI-COVERAGE.md)
+- [ترخيص GPL-3.0](LICENSE)
 
-[**تعرّف على VPS PREMIUM MANAGER**](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/)
+## 💬 التواصل
+
+[أخبار xPROMSx على تيليجرام](https://t.me/promsdev) · [مراسلة القناة](https://t.me/promsdev?direct) · [الإبلاغ عن خطأ على GitHub](https://github.com/xPROMSx/telegram-web-proxy-manager/issues)
 
 <a id="support-development"></a>
 
 ## ❤️ دعم التطوير
 
-Telegram Web Proxy Manager مجاني ومتاح للجميع. إذا كان المشروع مفيدًا لك، يمكنك [دعم تطويره طوعًا](docs/SUPPORT_AR.md). التبرعات لا تؤثر على إمكانية استخدام أي ميزة.
+إذا أفادك TWPM، يمكنك [إضافة نجمة إلى المشروع على GitHub](https://github.com/xPROMSx/telegram-web-proxy-manager) أو [دعم تطويره](docs/SUPPORT_AR.md). جميع مزايا TWPM متاحة من دون اشتراك.
 
 <div align="center">
 
-**بروكسي Telegram خاص بك. HTTPS آمن. موقع تمويه متكامل.**
+[البدء السريع](#-البدء-السريع) · [الإصدارات](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [الوثائق](#-الوثائق)
 
-⭐ إذا وجدت المشروع مفيدًا، [أضف Star](https://github.com/xPROMSx/telegram-web-proxy-manager) لمساعدة الآخرين على اكتشافه.
-
-[التثبيت](#-البدء-السريع) · [الإصدارات](https://github.com/xPROMSx/telegram-web-proxy-manager/releases) · [المشكلات](https://github.com/xPROMSx/telegram-web-proxy-manager/issues)
+</div>
 
 </div>
