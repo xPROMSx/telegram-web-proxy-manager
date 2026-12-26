@@ -341,7 +341,14 @@ http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
             else:
                 with open(edit['path'],'x') as output: output.write(edit['content'])
         run('nginx','-t')
+        # A response from a new worker does not mean all the old workers
+        # stopped accepting TLS connections. Sample ALPN after the handover.
+        master=Path('/run/nginx.pid').read_text().strip()
+        children=Path(f'/proc/{master}/task/{master}/children')
+        previous=set(children.read_text().split())
+        assert previous
         run('nginx','-s','reload')
+        wait(lambda: bool(current:=set(children.read_text().split())) and previous.isdisjoint(current))
     plan = Path('/tmp/twpm-plan.json')
     webroot = Path('/var/lib/telemt-web-manager-acme')
     token = webroot/'.well-known/acme-challenge/twpm'

@@ -540,7 +540,9 @@ responses and source bytes and checks for a harmless path marker in logs.
 Both images exercise writes, `nginx -t` and reload with only the `conf.d`
 directory present. A TLS client offers `h2,http/1.1` for the neighbor and
 unknown name before, during and after TWPM, with and without HTTP/2 on the
-neighbor. TWPM must negotiate h2. The shared-listener difference on Nginx
+neighbor. The test waits for the previous workers to exit after each reload
+before sampling ALPN, since both generations can accept connections during
+the handover. TWPM must negotiate h2. The shared-listener difference on Nginx
 1.24 is asserted explicitly in [the direct HTTPS contract](OPERATIONS.md#direct-https).
 PTY tests use the real Bash entry points with simulated APT, service actions,
 uninstall planner faults and port conflicts. Ordinary files, hidden files and
