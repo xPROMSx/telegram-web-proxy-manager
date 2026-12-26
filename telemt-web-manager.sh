@@ -4,7 +4,8 @@ set +x
 set -Eeuo pipefail
 umask 077
 export LC_ALL=C
-readonly SCRIPT_VERSION=1.3.6
+readonly SCRIPT_VERSION=2.0.0
+# xPROMSx · https://github.com/xPROMSx/telegram-web-proxy-manager
 # Parsed statically by the bootstrap; never execute a downloaded manager to inspect it.
 readonly UPDATE_JOURNAL_SCHEMAS=1
 readonly UPDATE_RECEIPT_SCHEMAS=1
@@ -37,15 +38,15 @@ LOCK=/run/lock/telemt-web-manager.lock
 TMP='' BACKUP='' DOMAIN='' PUBLIC_IP='' SOCKS='' CANDIDATE='' ACCOUNT_ID=''
 ARMED=0 INSTALLING=0 NGINX_CHANGED=0 UNINSTALLING=0
 CONFIRM_UNINSTALL=0 DELETE_CERTIFICATE=0 CERT_CLEANUP_RUNNING=0 UNINSTALL_ENABLED='' UNINSTALL_ACTIVE=''
-CERT_ONLY=0 NGINX_ONLY=0 PLAN_MODE=web
+CERT_ONLY=0 NGINX_ONLY=0 PLAN_MODE=web NGINX_MODE=stream
 FRESH_JOURNAL='' FRESH_SERVICE_ATTEMPTED=0 FRESH_GATE_CREATED=0
 INTERACTIVE_INSTALL=0 MENU_ACTION=0
 SITE_ROOT=/var/www/telemt-web-manager SITE_DIGEST='' SITE_PORT=18081 FRESH_SITE=0
 # Invocation-only presentation. Never inherit or persist a language preference.
 UI_LANG=en UI_INTERACTIVE=0
 # Reviewed Ubuntu tools only; no user input is used as an apt package name.
-readonly -A TOOL_PACKAGES=(
-    [curl]=curl [tar]=tar [openssl]=openssl [jq]=jq [dig]=dnsutils
+declare -Ar TOOL_PACKAGES=(
+    [nginx]=nginx [curl]=curl [tar]=tar [openssl]=openssl [jq]=jq [dig]=dnsutils
     [python3]=python3 [certbot]=certbot [flock]=util-linux [ss]=iproute2
     [iptables]=iptables [ip6tables]=iptables [iptables-save]=iptables [ip6tables-save]=iptables
     [nft]=nftables [conntrack]=conntrack [getent]=libc-bin
@@ -88,7 +89,7 @@ ui_die() {
 }
 ui_header() {
     printf '%s\n' '============================================================'
-    msg_inf "            TELEGRAM WEB PROXY MANAGER v${SCRIPT_VERSION}"
+    msg_ok "            TELEGRAM WEB PROXY MANAGER v${SCRIPT_VERSION}"
     printf '%s\n' '============================================================'
     msg_inf "  $1"
     printf '%s\n' '------------------------------------------------------------'
@@ -112,6 +113,10 @@ ui_main_menu() {
     ui_header "$(ui_text 'MAIN MENU' 'ГЛАВНОЕ МЕНЮ')"
     ui_text $'  1. Install Telegram proxy\n  2. Update Telemt\n  3. Check status\n  4. Check and restart services\n  5. Show connection link\n  6. Uninstall Telegram proxy\n  0. Exit\n' \
         $'  1. Установить Telegram-прокси\n  2. Обновить Telemt\n  3. Проверить состояние\n  4. Проверить и перезапустить службы\n  5. Показать ссылку подключения\n  6. Удалить Telegram-прокси\n  0. Выход\n'
+    printf '%s\n' '------------------------------------------------------------'
+    msg_ok "$(ui_text '  VPS PREMIUM MANAGER · Manage 3X-UI, Xray, Telegram proxy, and AdGuard Home in one menu.' \
+        '  VPS PREMIUM MANAGER · 3X-UI, Xray, Telegram-прокси и AdGuard Home в одном меню.')"
+    msg_inf '  https://xpromsx.github.io/3x-ui-auto-nginx/premium/'
     printf '%s\n' '------------------------------------------------------------'
 }
 ui_helper() {
@@ -145,6 +150,7 @@ nginx_runtime_identity() {
         [[ $command_without_conf != *' -c'* ]] || return 1
     fi
     nginx -V 2>&1 | grep -q -- '--conf-path=/etc/nginx/nginx.conf' || return 1
+    if [[ ${1:-} == fresh && $NGINX_MODE == direct ]]; then return 0; fi
     nginx_port_owned 443
 }
 
@@ -325,7 +331,7 @@ dependency_commands() {
             printf '%s\n' curl tar openssl jq dig python3 certbot flock ss sha256sum timeout \
                 iptables ip6tables nft conntrack getent useradd userdel groupdel \
                 awk grep sed cmp cat chmod chown cp cut date dirname id install mktemp mv readlink rm rmdir sleep stat tr uname wc
-            if [[ $1 == --install ]]; then printf '%s\n' mkdir; fi
+            if [[ $1 == --install ]]; then printf '%s\n' mkdir nginx; fi
             if [[ $1 != --uninstall ]]; then
                 if [[ $1 == --install || $1 == --update ]]; then
                     printf '%s\n' unshare setpriv chroot ip mount ldd iptables-save ip6tables-save
@@ -345,12 +351,45 @@ manual_dependency_command() {
     printf '\n' >&2
 }
 
+nginx_package_preflight() {
+    local path port listeners proto socket state
+    ui_info 'Direct HTTPS on port 443 with Ubuntu Nginx.' 'Прямой HTTPS на порту 443 через Nginx из Ubuntu.'
+    for path in "$NGINX_ROOT" "$STATE/manifest.json" /etc/systemd/system/nginx.service /etc/systemd/system/nginx.service.d; do
+        if [[ -e $path || -L $path ]]; then
+            ui_die "Nginx is missing but $path exists. Files preserved. Review the existing installation before using APT." \
+                "Nginx не найден, но есть $path. Файлы сохранены. Проверьте прежнюю установку до запуска APT."
+        fi
+    done
+    if command -v ss >/dev/null; then
+        for port in 80 443; do
+            listeners=$(ss -H -ltn "sport = :$port") || ui_die "Cannot inspect TCP $port" "Не удалось проверить TCP $port"
+            [[ -z $listeners ]] || port_conflict "$port"
+        done
+    else
+        # Minimal Ubuntu can need iproute2 in the very same APT transaction.
+        for proto in /proc/net/tcp /proc/net/tcp6; do
+            [[ -e $proto ]] || continue
+            while read -r _ socket _ state _; do
+                [[ $state == 0A ]] || continue
+                case ${socket##*:} in 0050) port_conflict 80;; 01BB) port_conflict 443;; esac
+            done <"$proto"
+        done
+    fi
+}
+
+port_conflict() {
+    ui_die "TCP port $1 is in use. No service was stopped. Check the listener with ss -ltnp before retrying." \
+        "Порт TCP $1 занят. Службы не остановлены. Проверьте слушателя через ss -ltnp и повторите установку."
+}
+
 check_dependencies() {
     local action=${1:---install} dep package answer service_path commands installed=0
-    local -a required=() missing=() packages=()
+    local -a required=() missing=() packages=() apt_options=()
     local -A selected=()
-    if [[ $action != show-web-link ]]; then
-        command -v nginx >/dev/null || ui_die 'Existing Nginx installation and supported topology required; Nginx is not installed automatically' 'Требуется установленный Nginx с поддерживаемой схемой маршрутизации; менеджер не устанавливает Nginx автоматически'
+    if [[ $action != show-web-link ]] && ! command -v nginx >/dev/null; then
+        [[ $action == --install ]] || ui_die 'Restore Nginx before continuing.' 'Восстановите Nginx перед продолжением.'
+        nginx_package_preflight
+        apt_options+=(--no-remove)
     fi
     if [[ $action != show-web-link && $action != --uninstall ]]; then
         command -v systemd-run >/dev/null || ui_die 'Existing systemd-run tooling required for isolated candidate validation' 'Для изолированной проверки кандидата требуется установленная команда systemd-run'
@@ -370,26 +409,30 @@ check_dependencies() {
         # Show-link normally needs no platform/service check. Before any apt offer,
         # however, it must prove the same immutable Ubuntu/systemd contract.
         if [[ $action == show-web-link ]]; then platform_preflight; fi
+        if [[ $action == --install && -z ${selected[nginx]:-} && -f $NGINX_ROOT/nginx.conf ]] && command -v python3 >/dev/null; then
+            NGINX_MODE=$(helper nginx-mode "$NGINX_ROOT")
+            show_nginx_mode
+        fi
         ui_info 'Missing required dependencies:' 'Отсутствуют необходимые зависимости:' >&2
         for dep in "${missing[@]}"; do ui_info "  $dep -> package: ${TOOL_PACKAGES[$dep]}" "  $dep -> пакет: ${TOOL_PACKAGES[$dep]}" >&2; done
         ui_info "Packages to install: ${packages[*]}" "Пакеты для установки: ${packages[*]}" >&2
         if (( ! MENU_ACTION )) || [[ ! -t 0 || ! -t 1 ]]; then
-            manual_dependency_command "${packages[@]}"
+            manual_dependency_command "${apt_options[@]}" "${packages[@]}"
             ui_die 'Required dependencies missing; no packages installed' 'Необходимые зависимости отсутствуют; пакеты не устанавливались'
         fi
         if ! IFS= read -r -p "$(ui_text 'Install missing packages now? [Y/n] ' 'Установить недостающие пакеты сейчас? [Y/n] ')" answer || [[ -n $answer && $answer != y && $answer != Y ]]; then
             ui_info 'Dependency installation declined.' 'Установка зависимостей отменена.' >&2
-            manual_dependency_command "${packages[@]}"
+            manual_dependency_command "${apt_options[@]}" "${packages[@]}"
             ui_die 'Run Telegram Web Proxy Manager again after installing the dependencies' 'Установите зависимости и запустите Telegram Web Proxy Manager снова'
         fi
         command -v apt-get >/dev/null || {
-            manual_dependency_command "${packages[@]}"
+            manual_dependency_command "${apt_options[@]}" "${packages[@]}"
             ui_die 'apt-get unavailable; package installation requires manual review' 'apt-get недоступен; зависимости нужно проверить и установить вручную'
         }
         ui_info 'Updating Ubuntu package metadata...' 'Обновляем сведения о пакетах Ubuntu...'
         DEBIAN_FRONTEND=noninteractive apt-get update || ui_die 'apt-get update failed; selected action was not started' 'Ошибка apt-get update; выбранная операция не запускалась'
         ui_info "Installing packages: ${packages[*]}" "Устанавливаем пакеты: ${packages[*]}"
-        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${packages[@]}" || ui_die 'apt-get install failed; selected action was not started' 'Ошибка apt-get install; выбранная операция не запускалась'
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${apt_options[@]}" "${packages[@]}" || ui_die 'apt-get install failed; selected action was not started' 'Ошибка apt-get install; выбранная операция не запускалась'
         hash -r
         for dep in "${required[@]}"; do
             command -v "$dep" >/dev/null || ui_die "Required command still missing after package installation: $dep; selected action was not started" "После установки пакетов команда $dep по-прежнему недоступна; выбранная операция не запускалась"
@@ -654,10 +697,16 @@ wait_ready() {
 }
 
 http_ok() {
-    local code
+    local code output=/dev/null
+    # A pre-reload default site can return 200 with a valid wildcard cert.
+    if [[ $NGINX_MODE == direct && ${!#} == https://* ]]; then
+        output=$TMP/https-body
+        set -- --max-filesize "$(stat -c %s "$SITE_ROOT/index.html")" "$@"
+    fi
     code=$(curl --noproxy '*' --silent --show-error --connect-timeout 5 --max-time 20 \
-        --output /dev/null --write-out '%{http_code}' "$@") || return 1
-    [[ $code == 200 ]]
+        --output "$output" --write-out '%{http_code}' "$@") || return 1
+    [[ $code == 200 ]] || return 1
+    [[ $output == /dev/null ]] || cmp -s "$output" "$SITE_ROOT/index.html"
 }
 
 wait_https_ready() {
@@ -690,7 +739,7 @@ path_health() {
         nginx_port_owned "$origin_port" && http_ok "http://127.0.0.1:$origin_port/" || return 1
     fi
     http_ok -H "Host: $DOMAIN" http://127.0.0.1:18080/ || return 1
-    # Traverse stream on :443 too: internal :7444 requires a PROXY preamble.
+    # Both public paths use hostname-verified HTTPS on port 443.
     if [[ ${1:-} == fresh ]]; then
         wait_https_ready || ui_die $'Telegram HTTPS route did not become ready after Nginx reload.\nCheck SNI routing, TLS certificate and public HTTPS reachability.' $'HTTPS-маршрут Telegram не стал доступен после перезагрузки Nginx.\nПроверьте SNI-маршрутизацию, TLS-сертификат и доступность публичного HTTPS.'
     else
@@ -862,15 +911,15 @@ ensure_certificate() {
         local -a certbot_args=()
         prepare_certbot_args certbot_args
         sockets=$(ss -H -ltn 'sport = :80') || ui_die 'Port 80 inspection failed' 'Не удалось проверить порт 80'
-        if [[ -z $sockets ]]; then
+        if [[ -z $sockets && $NGINX_MODE == stream ]]; then
             [[ $(helper port80-config "$NGINX_ROOT") == 0 ]] || ui_die 'Nginx config declares port 80 but runtime does not; manual review required' 'В конфигурации Nginx указан порт 80, но слушатель отсутствует; требуется ручная проверка'
             ui_info 'Requesting standalone HTTP-01 certificate on free port 80. Nginx stays running.' 'Запрашиваем сертификат HTTP-01 в режиме standalone на свободном порту 80. Nginx продолжает работать.'
             request_certificate standalone "${certbot_args[@]}"
         else
-            if ! nginx_runtime_identity || ! nginx_port_owned 80; then
+            if [[ -n $sockets ]] && { ! nginx_runtime_identity fresh || ! nginx_port_owned 80; }; then
                 ui_die 'Port 80 owner is not the recognized Nginx service' 'Порт 80 занят процессом, принадлежность которого проверенному Nginx не подтверждена'
             fi
-            [[ $(helper port80-config "$NGINX_ROOT") == 1 ]] || ui_die 'Nginx runtime/config port 80 mismatch; manual review required' 'Слушатель порта 80 не соответствует конфигурации Nginx; требуется ручная проверка'
+            [[ -z $sockets || $(helper port80-config "$NGINX_ROOT") == 1 ]] || ui_die 'Nginx runtime/config port 80 mismatch; manual review required' 'Слушатель порта 80 не соответствует конфигурации Nginx; требуется ручная проверка'
             issue_webroot_certificate "${certbot_args[@]}"
             # Issuance committed a persistent renewal vhost. Replan WEB changes.
             nginx_plan
@@ -939,6 +988,7 @@ certificate_renewal_contract() {
             ui_die 'Existing certificate has no manager ownership evidence; automatic adoption refused' 'Не подтверждена принадлежность существующего сертификата менеджеру; автоматическое использование остановлено'
         nginx_port_owned 80 || ui_die 'Managed webroot renewal needs the recognized Nginx listening on port 80' 'Для продления через webroot проверенный Nginx должен слушать порт 80'
     else
+        [[ $NGINX_MODE != direct ]] || ui_die 'Direct HTTPS needs TWPM webroot renewal. Standalone certificate preserved. Review renewal before reinstalling.' 'Для прямого HTTPS нужен webroot TWPM. Сертификат standalone сохранён. Проверьте продление перед переустановкой.'
         [[ -z $expected ]] || ui_die 'Managed webroot certificate changed to standalone; manual review required' 'Продление сертификата переключено с webroot на standalone; требуется ручная проверка'
         [[ $freshly_issued == 1 || -f $STATE/manifest.json || -f $STATE/certificate.json ]] ||
             ui_die 'Existing certificate has no manager ownership evidence; automatic adoption refused. Preserve Certbot assets; see docs/OPERATIONS.md' 'Принадлежность сертификата менеджеру не подтверждена; автоматическое использование остановлено. Сохраните файлы Certbot; см. docs/OPERATIONS.md'
@@ -1153,7 +1203,7 @@ optimize_nginx_keepalive() {
     track_file "$STATE/manifest.json"
     NGINX_ONLY=1 ARMED=1
     apply_nginx
-    actual=$(sha256sum "$NGINX_ROOT/conf.d/telemt-web-manager.conf")
+    actual=$(sha256sum "$(helper nginx-file "$NGINX_ROOT")")
     [[ ${actual%% *} == "$expected" ]] || ui_die 'Nginx changed during optimization; restoring backup' \
         'Конфигурация Nginx изменилась во время оптимизации; восстанавливаем резервную копию'
     atomic_copy "$TMP/manifest-keepalive.json" "$STATE/manifest.json"
@@ -1171,6 +1221,45 @@ select_site_port() {
         if [[ -z $listeners ]]; then SITE_PORT=$port; return 0; fi
     done
     return 1
+}
+
+show_nginx_mode() {
+    if [[ $NGINX_MODE == direct ]]; then
+        ui_info 'Direct HTTPS on port 443.' 'Прямой HTTPS на порту 443.'
+    else
+        ui_info 'Existing SNI router on 443, local HTTPS on 7444.' 'Действующий SNI-маршрутизатор на 443, локальный HTTPS на 7444.'
+    fi
+}
+
+prepare_nginx() {
+    local port sockets answer active=0
+    NGINX_MODE=$(jq -er .mode "$TMP/nginx-plan.json")
+    local -a ports=(18080)
+    show_nginx_mode
+    if [[ $NGINX_MODE == stream ]]; then
+        ports+=(7444)
+    fi
+    for port in "${ports[@]}"; do
+        sockets=$(ss -H -ltn "sport = :$port") || ui_die "Cannot inspect TCP $port" "Не удалось проверить TCP $port"
+        [[ -z $sockets ]] || port_conflict "$port"
+    done
+    nginx_test || ui_die 'nginx -t failed. Existing sites unchanged. Check the configuration.' 'Ошибка nginx -t. Сайты не изменены. Проверьте конфигурацию.'
+    if systemctl is-active --quiet nginx; then active=1; fi
+    for port in 80 443; do
+        sockets=$(ss -H -ltn "sport = :$port") || ui_die "Cannot inspect TCP $port" "Не удалось проверить TCP $port"
+        if [[ -n $sockets ]]; then
+            if (( ! active )) || ! nginx_port_owned "$port"; then port_conflict "$port"; fi
+        fi
+    done
+    if (( ! active )); then
+        if [[ $NGINX_MODE != direct ]] || (( ! MENU_ACTION )) ||
+            ! read -r -p "$(ui_text 'Start the stopped Nginx service? [y/N] ' 'Запустить остановленный Nginx? [y/N] ')" answer ||
+            [[ $answer != [yY] ]]; then
+            ui_die 'Nginx is stopped. Sites unchanged. Start nginx.service before retrying.' 'Nginx остановлен. Сайты не изменены. Запустите nginx.service и повторите установку.'
+        fi
+        systemctl start nginx || ui_die 'Cannot start nginx.service. Check its status.' 'Не удалось запустить nginx.service. Проверьте состояние службы.'
+    fi
+    nginx_runtime_identity fresh || ui_die 'Check the Nginx master and nginx.conf. Sites unchanged.' 'Проверьте процесс Nginx и nginx.conf. Сайты не изменены.'
 }
 
 install_manager() {
@@ -1204,18 +1293,15 @@ install_manager() {
     fi
     [[ -z $(systemctl show telemt.service -p FragmentPath --value) ]] || refuse_install_remnants '/etc/systemd/system/telemt.service, /usr/lib/systemd/system/telemt.service or /lib/systemd/system/telemt.service'
     [[ -d $(dirname "$SITE_ROOT") ]] || ui_die 'Site parent directory missing' 'Родительский каталог сайта отсутствует; требуется ручная проверка'
-    [[ -z $(ss -H -ltn 'sport = :18080 or sport = :7444') ]] || ui_die 'Private ports 18080/7444 already occupied' 'Внутренние порты 18080/7444 уже заняты; установка остановлена'
     select_site_port || ui_die 'No free local cover-site port in 18081-18090' 'Нет свободного порта сайта-прикрытия в диапазоне 18081-18090'
     if [[ $SITE_PORT != 18081 ]]; then
         ui_info "Selected local cover-site port: $SITE_PORT" "Выбран порт сайта-прикрытия: $SITE_PORT"
     fi
     dns_preflight
     socks_probe || ui_die 'Telegram HTTPS through SOCKS failed' 'Проверка HTTPS Telegram через SOCKS не пройдена'
-    nginx_test || ui_die 'Existing Nginx configuration invalid' 'Текущая конфигурация Nginx не прошла проверку'
-    systemctl is-active --quiet nginx || ui_die 'Nginx must be active' 'Для установки Nginx должен работать'
-    nginx_runtime_identity || ui_die 'Nginx process/config/443 ownership is ambiguous' 'Не удалось однозначно подтвердить процессы, конфигурацию и владельца порта 443 Nginx; требуется ручная проверка'
     SITE_DIGEST=$(helper site-generate "$TMP/site") || ui_die 'Approved site resources failed validation; no configuration changed' 'Ресурсы сайта не прошли проверку; конфигурация не изменена'
     nginx_plan
+    prepare_nginx
     download_candidate
     secret=$(openssl rand -hex 16)
     prepare_compatibility_data "$TMP/compat-data" || ui_die 'Unable to stage managed decoy; no certificate issuance attempted' 'Не удалось подготовить сайт-прикрытие для проверки; сертификат не запрашивался'
@@ -1223,6 +1309,14 @@ install_manager() {
     candidate_compatibility "$CANDIDATE" "$TMP/fresh.toml" "$TMP/compat-data" ||
         ui_die 'Candidate incompatible with strict managed WEB configuration; no certificate issuance attempted' 'Кандидат несовместим со строгой WEB-конфигурацией менеджера; сертификат не запрашивался'
     ensure_certificate
+    # Persist renewal with the certificate, including after a later deployment rollback.
+    [[ -d $(dirname "$RENEW_HOOK") ]] || install -d -m 0755 "$(dirname "$RENEW_HOOK")"
+    if [[ ! -e $RENEW_HOOK ]]; then
+        generate_renewal_hook >"$TMP/deploy-hook"
+        chmod 0750 "$TMP/deploy-hook"
+        atomic_copy "$TMP/deploy-hook" "$RENEW_HOOK"
+    fi
+    renewal_deploy_hook_contract
     backup_begin
     backup_nginx_context
     INSTALLING=1; ARMED=1
@@ -1268,17 +1362,13 @@ install_manager() {
     wait_ready 90 || ui_die 'Telemt did not become ready' 'Telemt не стал готов к работе за отведённое время'
     apply_nginx
     if ! path_health fresh || ! recent_logs "$since"; then ui_die 'Post-install health failed' 'Проверка работоспособности после установки не пройдена; выполняется восстановление'; fi
-    install -d -m 0755 "$(dirname "$RENEW_HOOK")"
-    if [[ ! -e $RENEW_HOOK ]]; then
-        track_file "$RENEW_HOOK"
-        generate_renewal_hook >"$RENEW_HOOK"
-        chmod 0750 "$RENEW_HOOK"
-    fi
-    renewal_deploy_hook_contract
+    local web acme
+    web=$(jq -er .vhost "$TMP/nginx-plan.json")
+    acme=$(jq -er .acme "$TMP/nginx-plan.json")
     track_file "$STATE/manifest.json"
     jq -n --arg domain "$DOMAIN" --arg public_ip "$PUBLIC_IP" --arg unit "$(sha256sum "$UNIT" | cut -d' ' -f1)" \
-        --arg nginx "$(sha256sum "$NGINX_ROOT/conf.d/telemt-web-manager.conf" | cut -d' ' -f1)" \
-        --arg acme "$(if [[ -f $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf ]]; then printf '%s' "$ACME_ROOT"; fi)" \
+        --arg nginx "$(sha256sum "$web" | cut -d' ' -f1)" \
+        --arg acme "$(if [[ -f $acme ]]; then printf '%s' "$ACME_ROOT"; fi)" \
         '{schema:1,domain:$domain,public_ip:$public_ip,unit_sha256:$unit,nginx_sha256:$nginx,acme_webroot:$acme}' >"$STATE/manifest.json"
     ARMED=0
     ui_info "Private WEB link: $STATE/web-link.txt (0600)" "Секретная WEB-ссылка сохранена: $STATE/web-link.txt (0600)"
@@ -1300,8 +1390,11 @@ load_installation() {
     local actual expected
     actual=$(sha256sum "$UNIT"); expected=$(jq -er .unit_sha256 "$STATE/manifest.json")
     [[ ${actual%% *} == "$expected" ]] || ui_die 'Service changed; manual review required' 'Unit службы изменён; требуется ручная проверка'
-    actual=$(sha256sum "$NGINX_ROOT/conf.d/telemt-web-manager.conf"); expected=$(jq -er .nginx_sha256 "$STATE/manifest.json")
-    [[ ${actual%% *} == "$expected" ]] || ui_die "Nginx connection differs from the one created by this manager: /etc/nginx/conf.d/telemt-web-manager.conf. Nothing changed; manual review required. Keep Let's Encrypt certificates." "Подключение к Nginx отличается от созданного менеджером: /etc/nginx/conf.d/telemt-web-manager.conf. Изменений нет; нужна ручная проверка. Сертификаты Let's Encrypt сохраните."
+    local web
+    web=$(helper nginx-file "$NGINX_ROOT")
+    actual=$(sha256sum "$web" 2>/dev/null) || ui_die "Restore the missing $web from backup. Sites unchanged." "Восстановите отсутствующий $web из копии. Сайты не изменены."
+    expected=$(jq -er .nginx_sha256 "$STATE/manifest.json")
+    [[ ${actual%% *} == "$expected" ]] || ui_die "Nginx connection differs from the one created by this manager: $web. Nothing changed; manual review required. Keep Let's Encrypt certificates." "Подключение к Nginx отличается от созданного менеджером: $web. Изменений нет; нужна ручная проверка. Сертификаты Let's Encrypt сохраните."
     helper config-info "$CONFIG" >"$TMP/config-info" || ui_die 'automatic update/migration not possible; manual review required' 'Автоматическое обновление или перенос состояния остановлены; требуется ручная проверка'
     helper runtime-contract "$CONFIG" "$DATA" || ui_die 'Runtime/write paths require manual review; existing TOML was not changed' 'Рабочие пути или пути записи требуют ручной проверки; существующий TOML не изменён'
     SITE_DIGEST=$(helper site-bound "$CONFIG" "$DATA" "$NGINX_ROOT" "$SITE_ROOT") || ui_die 'Site ownership/hash differs; manual review required' 'Принадлежность или целостность сайта не подтверждена; требуется ручная проверка'
@@ -1317,6 +1410,7 @@ load_installation() {
        $(jq -r .public_ip "$STATE/manifest.json") == "$PUBLIC_IP" ]] || ui_die 'WEB public address changed; manual review required' 'Публичный адрес WEB изменён; требуется ручная проверка'
     [[ $DOMAIN == "$(jq -er .domain "$STATE/manifest.json")" ]] || ui_die 'Domain changed; manual review required' 'Домен изменён; требуется ручная проверка'
     nginx_plan
+    NGINX_MODE=$(jq -er .mode "$TMP/nginx-plan.json")
     [[ $(jq '.edits | length' "$TMP/nginx-plan.json") == 0 ]] || ui_die 'Nginx integration incomplete; manual review required' 'Подключение к Nginx неполно; требуется ручная проверка'
     certificate_health_contract "$operation"
 }
@@ -1400,6 +1494,7 @@ uninstall_load() {
     renewal_deploy_hook_contract
     PLAN_MODE=uninstall
     nginx_plan
+    NGINX_MODE=$(jq -er .mode "$TMP/nginx-plan.json")
     UNINSTALL_ENABLED=$(systemctl is-enabled telemt.service || true)
     UNINSTALL_ACTIVE=$(systemctl show telemt.service -p ActiveState --value)
     [[ $UNINSTALL_ENABLED == enabled || $UNINSTALL_ENABLED == disabled ]] || ui_die 'Ambiguous service enabled state' 'Не удалось однозначно определить автозапуск службы; операция остановлена'
@@ -1455,14 +1550,13 @@ uninstall_final() {
     done
     if getent passwd telemt >/dev/null || getent group telemt >/dev/null; then return 1; fi
     [[ -z $(systemctl show telemt.service -p FragmentPath --value) &&
-       -z $(ss -H -ltn 'sport = :18080 or sport = :7444') ]] || return 1
+       -z $(ss -H -ltn 'sport = :18080') ]] || return 1
+    [[ $NGINX_MODE == direct || -z $(ss -H -ltn 'sport = :7444') ]] || return 1
     uninstall_firewall_absent && nginx_test && systemctl is-active --quiet nginx || return 1
     PLAN_MODE=web
     build_nginx_plan "$TMP/absent-plan.json" || return 1
-    # Both formats must plan a fresh HTTPS vhost after complete removal.
-    # The stream format determines whether there are two or three edits.
-    jq -e --arg vhost "$NGINX_ROOT/conf.d/telemt-web-manager.conf" \
-        'any(.edits[]; .path == $vhost and .old == null and .content != null)' \
+    jq -e --arg mode "$NGINX_MODE" '.vhost as $web | .mode == $mode and
+        any(.edits[]; .path == $web and .old == null and .content != null)' \
         "$TMP/absent-plan.json" >/dev/null || return 1
     [[ -x $BASE_DIR/telemt-web-manager.sh && -f $HELPER ]] || return 1
     helper certificate-record-check "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT"
@@ -1479,8 +1573,10 @@ delete_managed_certificate() {
     nginx_test || return 1
     helper certificate-cleanup-plan "$TMP/certificate-cleanup.json" "$STATE" "$DOMAIN" "$CERT_ROOT" "$ACME_ROOT" "$NGINX_ROOT" "$RENEW_HOOK" || return 1
     cp "$TMP/certificate-cleanup.json" "$BACKUP/certificate-cleanup.json" || return 1
-    if [[ -f $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf ]]; then
-        cp -p "$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf" "$BACKUP/acme-vhost" || return 1
+    local acme
+    acme=$(helper nginx-file "$NGINX_ROOT" acme) || return 1
+    if [[ -f $acme ]]; then
+        cp -p "$acme" "$BACKUP/acme-vhost" || return 1
     fi
     certbot delete --non-interactive --cert-name "$DOMAIN" >"$BACKUP/certificate-delete.log" 2>&1 || return 1
     [[ ! -e $CERT_ROOT/live/$DOMAIN && ! -L $CERT_ROOT/live/$DOMAIN &&
@@ -1489,7 +1585,7 @@ delete_managed_certificate() {
     helper certificate-cleanup-remove "$TMP/certificate-cleanup.json" || return 1
     if ! nginx_test || ! nginx_reload; then
         if [[ -f $BACKUP/acme-vhost ]]; then
-            atomic_copy "$BACKUP/acme-vhost" "$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf"
+            atomic_copy "$BACKUP/acme-vhost" "$acme"
             if nginx_test; then nginx_reload || true; fi
         fi
         return 1
@@ -1555,7 +1651,7 @@ Install options: --domain proxy.example.com --public-ip 203.0.113.10
 Uninstall: --uninstall --confirm-uninstall [--delete-certificate]
 Certificate preserved by default; only proven manager-owned Telemt is removed.
 Without arguments: interactive menu (requires TTY).
-Existing SNI router with proxy_protocol on and a conf.d HTTP include required.
+Direct HTTPS or existing SNI router. Only interactive Install can offer Ubuntu Nginx.
 Check is read-only. Repair only restarts/reloads verified managed services.
 EOF
 }

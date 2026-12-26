@@ -37,7 +37,7 @@
 TWPM 可与 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx)、[**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) 搭配使用，也可独立运行在其他受支持的 Nginx 配置上。各项目可以共享一台 VPS，同时独立管理各自的服务、设置和数据。
 
 > [!IMPORTANT]
-> **必须事先安装 Nginx，并使用受支持的 stream/SNI 配置。** TWPM 不会安装 Nginx、3X-UI 或 Xray。需要一个独立且未被占用的域名。
+> **v2.0.0 是候选版本。** 安装菜单会征求你的同意，按需安装 Ubuntu 的 Nginx 软件包。普通 Nginx 直接在 443 端口提供 HTTPS。已有 SNI 路由时，TWPM 使用两个已启用的 include，保留原有站点。已发布的 v1.3.6 需要预先配置 SNI。
 
 ## ✨ 主要功能
 
@@ -52,16 +52,14 @@ TWPM 可与 [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx)�
 
 ## 🚀 快速开始
 
-需要一台运行 **Ubuntu 24.04 或 26.04** 的 **VPS**、**root** 权限、已运行且采用受支持 SNI 配置的 Nginx，以及**独立域名或子域名**。域名的 DNS A 记录必须指向 VPS 的公网 IPv4 地址。申请 HTTPS 证书需要 TCP/80 可访问，代理连接需要 TCP/443 可访问。
+需要 Ubuntu 24.04 或 26.04、root 权限以及未使用的域名。仅保留一条指向公网 IPv4 的 A 记录，不要添加 AAAA 记录。证书验证需要 TCP/80，代理需要 TCP/443。
 
 > [!IMPORTANT]
 > Telegram 代理域名必须**尚未被使用**。不要复用 3X-UI 面板、REALITY、Vision 或现有 Nginx 网站的域名。
 
-**如果已经安装了 3X-UI AUTO NGINX**，打开其主菜单，选择 **4 — Telegram Web Proxy Manager**，即可安装 TWPM 或启动已安装的管理器。
+从 1.x 切换时，先通过菜单卸载代理，核对并删除管理器的两个文件和两个启动命令，再全新安装。DATA、密钥和链接不会迁移。 [1.x → 2.0](docs/OPERATIONS.md#switching-from-1x-to-20)
 
-**如果已经安装了 XRAY AUTO LITE**，请在受支持的 Ubuntu 系统中打开其菜单并选择 **3 — Telegram Web Proxy Manager**。
-
-**如果独立安装**，请在已配置受支持 Nginx 的 VPS 上以 root 身份执行：
+AUTO (4) 和 LITE (3) 固定使用 **v1.3.6**。使用 2.0 时请直接运行 TWPM。以下命令会安装最新稳定版。2.0 发布后，选择 **Install Telegram proxy**。
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/main/install.sh)
@@ -112,12 +110,12 @@ telegram-web-proxy-manager
 
 **两个独立项目，共享兼容的基础设施。** [3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) 安装和管理 3X-UI/Xray 及共享的 Nginx 配置。**Telegram Web Proxy Manager** 通过受支持的 Nginx 路由和自己的域名添加独立的 Telegram WEB 代理。
 
-- **推荐安装顺序：** 先安装 3X-UI AUTO NGINX，再安装 TWPM。前者负责安装 Nginx，TWPM 不会自行安装。
+- 如需同时使用两个项目，请先安装 AUTO 或 LITE。TWPM 保留防火墙策略和 APT 软件源。
 - **共享 TCP/443：** SNI 路由让多个服务可共用一台 VPS，而不替换现有 3X-UI 路由。
 - **独立维护：** TWPM 只管理自己的 Telemt、网站和证书，不接管 3X-UI 的设置或数据。
 - **兼容 Backup v3：** 当前的 3X-UI AUTO NGINX 可识别 TWPM 的标准配置。但 3X-UI 备份**不能代替单独备份 Telemt 自身的数据**。
 
-**其他 Nginx 配置也可使用**，前提是符合 TWPM 已知的 stream/SNI 布局，包括部分使用独立 `include` 文件的布局。管理器不会自动改造任意 Nginx 配置；遇到未知或冲突的布局时会安全拒绝。参见[技术要求](docs/OPERATIONS.md#nginx-requirements)。
+**SNI** · **其他 Nginx 配置也可使用**，前提是符合 TWPM 已知的 stream/SNI 布局，包括部分使用独立 `include` 文件的布局。管理器不会自动改造任意 Nginx 配置；遇到未知或冲突的布局时会安全拒绝。参见[技术要求](docs/OPERATIONS.md#nginx-requirements)。
 
 TWPM 也支持在受支持的 Ubuntu 系统和兼容的 Nginx 配置下与 [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) 一同运行。
 
@@ -138,7 +136,7 @@ TWPM 也支持在受支持的 Ubuntu 系统和兼容的 Nginx 配置下与 [**XR
 
 - **系统：** Ubuntu 24.04 / 26.04，x86_64 或 ARM64，root 权限及 systemd。
 - **网络：** 独立域名或子域名、正确的 DNS A 记录以及所需 TCP 端口可访问。
-- **Nginx：** 已存在且受支持的 stream/SNI 配置。管理器不会安装 Nginx、3X-UI 或 Xray，也不会管理主机的全局防火墙策略；Telemt 使用自身的 conntrack 和防火墙机制。
+- **Nginx** · [v1.3.6 · SNI / v2.0.0 · HTTPS, SNI](docs/OPERATIONS.md#nginx-requirements)
 - **Telemt：** 由 TWPM 安装；全新安装使用经过验证的基准版本 **3.5.16**，Universal Update 独立运行。
 
 项目在受支持的 Ubuntu 版本上进行自动化和集成测试，包括真实的 Nginx 与 Telemt 测试。非标准 Nginx 配置需要单独验证兼容性。[测试范围与限制](docs/CI-COVERAGE.md)。

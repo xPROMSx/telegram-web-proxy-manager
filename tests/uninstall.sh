@@ -187,7 +187,7 @@ uninstall_remove_files() {
     if [[ $scenario == runtime-churn* ]]; then runtime_fixture check-backup "$DATA" "$BACKUP" "$case_dir/stopped-tree" || return 1; fi
     real_uninstall_remove_files || return 1
     if [[ $scenario == signal ]]; then kill -TERM "$BASHPID"; fi
-    [[ $scenario != failure-C && $scenario != failure-C-generation && $scenario != runtime-churn-rollback ]]
+    [[ $scenario != failure-direct && $scenario != failure-C && $scenario != failure-C-generation && $scenario != runtime-churn-rollback ]]
 }
 uninstall_remove_account() {
     real_uninstall_remove_account || return 1
@@ -257,7 +257,7 @@ runtime_refusals() {
         printf 'ok - runtime %s refusal: no deletion; DATA/static/Nginx/account/certificate intact; prior service restored\n' "$variation"
     done
 }
-for scenario in occupied-standalone change-domain-standalone change-domain-webroot preserve-standalone preserve-webroot preserve-legacy-http preserve-legacy-http-includes stopped expired delete delete-failure \
+for scenario in preserve-direct delete-direct failure-direct occupied-standalone change-domain-standalone change-domain-webroot preserve-standalone preserve-webroot preserve-legacy-http preserve-legacy-http-includes stopped expired delete delete-failure \
     failure-A failure-B failure-C failure-D failure-groupdel failure-legacy failure-live-uid signal legacy-preserve missing malformed schema vhost site-change site-extra stream unit dropin symlink mount account foreign-state foreign-lineage shared-files lock \
     runtime-churn runtime-churn-legacy runtime-churn-rollback runtime-refusals preserve-generation delete-generation failure-C-generation; do
     case_dir="$sandbox/$scenario"; mkdir "$case_dir"
@@ -283,7 +283,11 @@ for scenario in occupied-standalone change-domain-standalone change-domain-webro
     chmod 0755 "$case_dir/bin/telemt-web-manager"
     DOMAIN=proxy.example.com PUBLIC_IP=203.0.113.10 EMAIL=operator@example.com AGREE_TOS=1
     kind=webroot
-    if [[ $scenario == preserve-legacy-http-includes ]]; then
+    if [[ $scenario == *-direct ]]; then
+        mkdir -p "$NGINX_ROOT/sites-enabled"
+        printf 'events {} http { include conf.d/*.conf; include sites-enabled/*; }\n' >"$NGINX_ROOT/nginx.conf"
+        printf 'server { listen 80 default_server; server_name _; }\n' >"$NGINX_ROOT/sites-enabled/default"
+    elif [[ $scenario == preserve-legacy-http-includes ]]; then
         cp -r --preserve=mode tests/fixtures/nginx-3x-includes "$NGINX_ROOT"
         for directory in stream-sni.d stream-upstreams.d snippets/x-ui-auto-optional; do
             mkdir -p "$NGINX_ROOT/$directory"; chmod 0755 "$NGINX_ROOT/$directory"
@@ -291,6 +295,7 @@ for scenario in occupied-standalone change-domain-standalone change-domain-webro
     elif [[ $scenario == preserve-standalone || $scenario == occupied-standalone || $scenario == change-domain-standalone ]]; then kind=standalone; cp -r --preserve=mode tests/fixtures/nginx "$NGINX_ROOT";
     else cp -r --preserve=mode "${TWM_TEST_NGINX_FIXTURE:-tests/fixtures/nginx-3x-ui}" "$NGINX_ROOT"; fi
     mkdir -p "$NGINX_ROOT/conf.d"
+    if [[ $scenario != *-direct ]]; then python3 tests/legacy_site_fixture.py "$NGINX_ROOT"; fi
     set +e
     (set -Eeuo pipefail; trap cleanup EXIT; install_manager) >"$case_dir/install.log" 2>&1
     result=$?; set -e
@@ -370,7 +375,7 @@ for scenario in occupied-standalone change-domain-standalone change-domain-webro
     nss_before=$(cat "$FIXTURE_ACCOUNTS/passwd" "$FIXTURE_ACCOUNTS/group")
     prior_services=$(wc -l <"$case_dir/services")
     mkdir -p "$TMP"; CONFIRM_UNINSTALL=1 DELETE_CERTIFICATE=0
-    if [[ $scenario == delete || $scenario == delete-generation || $scenario == delete-failure || $scenario == foreign-lineage ]]; then DELETE_CERTIFICATE=1; fi
+    if [[ $scenario == delete-direct || $scenario == delete || $scenario == delete-generation || $scenario == delete-failure || $scenario == foreign-lineage ]]; then DELETE_CERTIFICATE=1; fi
     set +e
     (set -Eeuo pipefail; trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM HUP;
      take_lock; uninstall_manager) >"$case_dir/uninstall.log" 2>&1
@@ -456,9 +461,9 @@ DOC
                 helper runtime-contract "$CONFIG" "$DATA"
                 printf 'ok - managed install -> uninstall keep %s certificate -> fresh same-domain install; ZERO new issuance, same key/serial/renewal; WEB contract recreated\n' "$kind"
             else printf 'ok - managed %s deployment uninstalled without Telemt health/certificate-expiry gate\n' "$scenario"; fi;;
-        delete|delete-generation|delete-failure)
+        delete|delete-direct|delete-generation|delete-failure)
             [[ ! -e $SITE_ROOT && ! -e $BIN && ! -e $STATE/manifest.json && ! -e $FIXTURE_ACCOUNTS/passwd ]]
-            if [[ $scenario == delete || $scenario == delete-generation ]]; then
+            if [[ $scenario == delete-direct || $scenario == delete || $scenario == delete-generation ]]; then
                 [[ $result == 0 && ! -e $CERT_ROOT/live/$DOMAIN && ! -e $STATE && ! -e $ACME_ROOT && ! -e $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf ]]
                 [[ ! -e $RENEW_HOOK ]]
                 printf 'ok - installed real Certbot delete removes EXACT local lineage and unused webroot/state; foreign lineage/account unchanged\n'

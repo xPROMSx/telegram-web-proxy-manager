@@ -29,7 +29,45 @@ manager's terminal menu when you need to view your saved link.
 
 ## Nginx requirements
 
-The manager parses the include tree rather than doing regex substitutions.
+These are **v2.0.0 candidate** instructions. Published v1.3.6 requires an
+existing SNI router. The AUTO and LITE menus still pin that release.
+
+Fresh Install selects the route from the active Nginx configuration. On clean
+Ubuntu it checks 80/443 and existing Nginx files before offering the distribution
+package with the other missing commands. Only the menu offers installation or
+starting a stopped ordinary service. CLI users run the displayed APT command
+themselves. TWPM keeps the package on failure or Uninstall. It leaves APT
+sources, firewall policy, nginx.conf and the Ubuntu default site alone.
+
+### Direct HTTPS
+
+An ordinary HTTP configuration needs no stream module, PROXY protocol or 7444.
+TCP/443 may be free or served by this Nginx. The last standard HTTP wildcard
+loads the new server. Ubuntu normally uses `sites-enabled/zz-telemt-web-manager.conf`
+and `sites-enabled/zz-telemt-web-manager-acme.conf`. With only `conf.d/*.conf`
+the standard filenames below apply. The existing explicit or first implicit
+default must retain precedence. If the new include would take precedence,
+review the existing site's default_server setting before retrying.
+Use a free hostname with one public IPv4 A record and no AAAA.
+Foreign listeners, ambiguous name matching, and broken SNI integration require
+manual review. The installer never stops a conflicting service.
+
+Nginx terminates TLS and HTTP/2 on 443. It replaces X-Forwarded-For with the
+original socket peer (`$realip_remote_addr`) even under inherited RealIP trust.
+The same keepalive backend, secret URL log suppression and private site origin
+apply. Local and public HTTPS must return the owned index bytes, since during
+reload a default site with a valid wildcard certificate could also return 200.
+New issuance always uses the manager's HTTP-01 webroot on 80. The exact vhost
+and its manifest digest identify the installed route. A missing or changed
+file never triggers conversion. Uninstall removes the owned WEB vhost, leaves
+7444 alone and preserves the validated certificate, challenge vhost, webroot
+and hook by default.
+
+### SNI routing
+
+The manager parses the include tree. New installations require both active
+extension points described below. A router requiring edits to a shared file
+is supported only for verification and maintenance of historical deployments.
 Recognized stream example:
 
 ```nginx
@@ -85,7 +123,7 @@ and Upgrade headers allow reuse. The cache holds up to 32 idle connections per
 worker; it is not a client/concurrency limit. TLS, PROXY protocol, routing,
 timeouts, buffering and logging contracts are unchanged.
 
-Exactly three WEB vhost byte templates are recognized: the historical direct
+Three stream-mode WEB vhost byte templates are recognized, the historical direct
 `proxy_pass http://127.0.0.1:18080`, the cached backend, and the cached backend
 with the original site server. Each must still match its manifest `nginx_sha256`;
 manual edits are not adopted. All work with
@@ -130,7 +168,7 @@ absent independently of the format; Certbot/ACME ownership rules are unchanged.
 
 Regex/wildcard SNI maps, nested dynamic routing, multiple routers, unknown listen
 flags/addresses, a custom `nginx -c` path or any `nginx -p` prefix, occupied
-private ports and direct HTTPS without a stream router are not automatically
+private ports and partial stream integration are not automatically
 configured. The standard explicit `-c /etc/nginx/nginx.conf` launch is supported,
 as is the default launch without `-c`; the master process, compile-time config
 path and port 443 ownership must still match. Unknown setups are not converted
@@ -184,7 +222,7 @@ contacts. Certbot runs noninteractively and validates the selected account.
 If a default `cli.ini` enables staging or dry-run, TWPM stops before issuance
 and names the file. Those Certbot options can override the production server.
 
-Free port 80 uses standalone HTTP-01 without stopping Nginx. If the port belongs
+In SNI mode a free port 80 uses standalone HTTP-01 without stopping Nginx. If the port belongs
 to the same verified Nginx master/workers, webroot checks supported TCP/80
 listeners and exact, non-conflicting server names. Wildcard/regex/dynamic names,
 ambiguous sockets and duplicate names are refused. Foreign server bodies
@@ -338,7 +376,7 @@ never traversed. Account deletion uses neither force nor recursive-home options;
 private-group removal handles userdel already having removed it. Stop, identity,
 mount or cleanup failures emit CRITICAL and retain the backup evidence for manual
 recovery. Successfully issued certificates and committed manager ACME webroot,
-marker and renewal vhost remain outside this cleanup. A clean retry reuses valid
+marker, renewal vhost and canonical deploy hook remain outside this cleanup. A clean retry reuses valid
 manager-owned webroot certificate state without unnecessary issuance.
 
 ## Universal Update (0.2.0)
@@ -800,9 +838,31 @@ bootstrap launches the menu after releasing its lock; noninteractive use or
 release/download fixtures and a fake menu, including a failure injected after
 directory exchange; no production paths or release operations are tested.
 
+### Switching from 1.x to 2.0
+
+Wait for the published 2.0 release. Close all manager sessions and take a
+private backup. Use item 6 of the installed 1.x manager and confirm
+`UNINSTALL`. Resolve any recovery errors before proceeding. Keeping an owned
+certificate for the same domain can avoid another issuance when renewal is
+compatible. A standalone lineage needs port 80 free and an SNI router.
+Direct HTTPS requires TWPM webroot renewal. For a switch from standalone,
+plan a new issuance and use the explicit owned-certificate deletion option
+during 1.x Uninstall only if you intend to discard the old certificate.
+
+Verify the installed pair against the matching official release, and check
+that the two regular root-owned launchers only execute that pair. Inspect
+`/opt/telemt-web-manager` for unexpected content. Stop on any mismatch.
+Remove only the verified `telemt-web-manager.sh` and `lib/safety.py` there,
+the empty program directories and both verified launchers
+`/usr/local/bin/telegram-web-proxy-manager` and `/usr/local/bin/telemt-web-manager`.
+Review any Python cache separately. Leave state, certificates and backups
+alone. After publication run the official installer directly with
+`--version v2.0.0`, then choose item 1. DATA, the secret and the old link
+do not transfer. The installer refuses in-place major changes in both directions.
+
 ### Prepare Release
 
-The final 1.x source pair uses `1.3.6` for both version fields. Keep
+The frozen 1.x pair uses `1.3.6`. The current candidate uses `2.0.0`. Keep
 `SCRIPT_VERSION` and `UPDATE_MANAGER_VERSION` synchronized. The menu displays
 `SCRIPT_VERSION`. Future development sources may use matching `(dev)` fields.
 The offline Builder reads both program files from one exact Git commit and
@@ -880,14 +940,15 @@ apt-get update && apt-get install -y --no-install-recommends conntrack
 
 Root, Bash 5+, active systemd, supported Ubuntu 24.04/26.04 and x86_64/aarch64 must
 be proven before an apt offer. Existing systemctl/systemd-path/journalctl and
-existing Nginx/topology are environment requirements, not auto-install targets.
-No Nginx, init system, Xray/SOCKS/WARP, repositories or firewall are provisioned.
+a supported OS remain prerequisites. Only Install offers a missing Nginx.
+No init system, Xray/SOCKS/WARP, repositories or firewall are provisioned.
 Show current WEB link checks only python3, flock and stat; with those present it
 retains its no-service/no-certificate-health path. If one is missing, any package
 offer additionally requires the immutable platform validation.
 
 | Commands | Fixed Ubuntu package |
 | --- | --- |
+| nginx (Install only) | nginx with `--no-remove` |
 | curl / tar / openssl / jq / python3 / certbot | corresponding same-name package |
 | dig | dnsutils |
 | flock, unshare, setpriv, mount | util-linux |
@@ -952,6 +1013,9 @@ Russian main menu:
 0. Выход
 ```
 
+The bilingual VPS PREMIUM MANAGER link appears only under this menu.
+Displaying the block makes no network request.
+
 Menu invocation requires terminal stdin/stdout. Invalid input, EOF and Ctrl+C do
 not start an operation. There is no operation loop: completion returns control
 to the caller, including a 3X-UI menu. Explicit CLI flags keep English output,
@@ -986,7 +1050,7 @@ manager, and does not adopt or replace manual/unmanaged installations.
 Ownership validation is separate from the normal installation health loader.
 The complete schema-1 manifest, exact generated base unit with only the approved
 manager update gate/drop-in where installed, exact WEB
-vhost/map/upstream, managed configuration/link, safe exclusive roots and exact
+vhost and any required SNI map/upstream, managed configuration/link, safe exclusive roots and exact
 private UID/GID are required. Unknown schema, links/hardlinks, mounted managed
 roots, changed entries, shared account ownership or supplementary groups refuse
 before destructive mutation. A stopped/failed Telemt service or near-expiry
@@ -1076,7 +1140,7 @@ requires manual review” and retains backup evidence; Telemt is not resurrected
 `/var/lib/telemt-web-manager/certificate.json` и затем пустой каталог
 `/var/lib/telemt-web-manager`. Для webroot также удаляются
 `/var/lib/telemt-web-manager-acme` с маркером и пустым каталогом challenges,
-`/etc/nginx/conf.d/telemt-web-manager-acme.conf` и старая линия сертификата вместе с закрытым ключом:
+`/etc/nginx/conf.d/telemt-web-manager-acme.conf` (или `/etc/nginx/sites-enabled/zz-telemt-web-manager-acme.conf` при прямом HTTPS) и старая линия сертификата вместе с закрытым ключом:
 `/etc/letsencrypt/live/OLD_DOMAIN`, `/etc/letsencrypt/archive/OLD_DOMAIN`,
 `/etc/letsencrypt/renewal/OLD_DOMAIN.conf`. OLD_DOMAIN означает прежний домен.
 Для standalone эти три объекта сертификата сохраняются и могут продлеваться

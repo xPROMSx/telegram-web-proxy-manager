@@ -138,3 +138,7 @@ run_case 'non-interactive menu fails promptly' bash -c '
 if timeout 5 bash "$ROOT/telemt-web-manager.sh" </dev/null >"$SANDBOX/menu.log" 2>&1; then exit 1; fi
 grep -q "No interactive terminal" "$SANDBOX/menu.log"
 '
+
+mkdir -p "$SANDBOX/direct-nginx/conf.d"
+printf '%s\n' 'events {} http { include conf.d/*.conf; server { listen 80 default_server; } }' >"$SANDBOX/direct-nginx/nginx.conf"
+run_case 'direct HTTPS rollback' bash tests/nginx-rollback.sh "$SANDBOX/direct-nginx"

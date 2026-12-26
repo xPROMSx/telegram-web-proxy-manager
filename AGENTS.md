@@ -39,13 +39,14 @@ be used to infer current behavior.
 ## Project and authoritative references
 
 Telegram Web Proxy Manager installs and manages a Telegram HTTPS WEB proxy on an
-Ubuntu VPS. It installs/configures Telemt as the engine, integrates with an existing
+Ubuntu VPS. It installs/configures Telemt as the engine, uses direct HTTPS or an existing
 supported Nginx SNI router, obtains or reuses validated Let's Encrypt certificates,
 provides a secret `tg://webproxy?...` connection link and serves a local cover page.
 Connectivity is direct or through supported SOCKS5. Fresh installs use an original
 eleven-file static site through Telemt `http_upstream` and an owned loopback Nginx
 origin; existing `static_directory` sites remain supported without migration.
-It does not install Nginx, Xray or 3x-ui, change their databases or configure host
+Only interactive Fresh Install may offer the Ubuntu nginx package.
+It does not install Xray or 3x-ui, change their databases or configure host
 firewall policy. Telemt itself uses CAP_NET_ADMIN for its owned conntrack/firewall
 state; this is not a promise of no kernel-level effects.
 3x-ui Auto Nginx is an optional, independently managed neighbor: install that
@@ -117,9 +118,12 @@ and DATA under `/var/lib/telemt`. Only its `state` subtree is service-writable;
 cover files remain root-owned. Private backups under `/root/telemt-backups` may
 contain credentials. Receipts, manifests, journal and generation records establish
 ownership; matching names alone do not, so never infer ownership from matching
-filenames/domain names. The existing public :443 stream router sends the Telegram
-domain to the managed loopback HTTPS frontend on :7444, which proxies to Telemt on
-:18080. Keep that trusted loopback boundary.
+filenames/domain names. Both modes send HTTP to 127.0.0.1:18080. Direct HTTPS
+listens on 443 with the original client address. Existing SNI routers send
+PROXY from loopback to 7444. Fresh SNI installs require both active extension
+includes. Preserve existing inline fragments for installed deployments.
+Never switch a damaged integration to direct HTTPS. See OPERATIONS for the
+HTTP include order and default server contract.
 
 ## Lifecycle and security boundaries
 
@@ -235,7 +239,7 @@ approval or publish anything.
 ### Manager release versioning
 
 - The owner agrees the target manager version before preparing a release PR task.
-- The final 1.x source pair uses `1.3.6` in both `SCRIPT_VERSION` and
+- The frozen 1.x pair uses `1.3.6`. The 2.0 candidate uses `2.0.0` in both `SCRIPT_VERSION` and
   `UPDATE_MANAGER_VERSION`. Always synchronize the two fields. Future 2.0
   development may use `(dev)` in both sources. The Release Builder accepts the
   exact target version or matching `(dev)` placeholders and puts the numeric tag
@@ -274,16 +278,9 @@ Every PR states its verification level: 0 CI only; 1 one command on a ready test
 
 ## Independent integration management
 
-Telegram Manager remains an independent project. The 3X-UI menu entry
-`4. Telegram Web Proxy Manager` downloads the official root `install.sh` from
-current TWPM `main` over HTTPS on each invocation. First installation requires
-confirmation; an existing manager receives a pair update without repeating that
-confirmation. That bootstrap selects the latest stable published release assets
-and verifies the pair before installation, then opens the menu with terminal
-streams preserved. Equal manager versions may reinstall. A download, validation
-or installation failure preserves the previous pair. The manual
-`telegram-web-proxy-manager` command remains available. Keep the official HTTPS
-download of `install.sh` from current main.
+The AUTO and LITE menu entries pin the published TWPM v1.3.6.
+Launch TWPM directly for 2.0 once published. Keep the bootstrap cross-major
+barrier in both directions and document the clean-install transition.
 Source is never copied into the 3X-UI repository. Install, Check, Update, Repair, Uninstall and Telemt updates
 remain Telegram Manager functions. Routine manager fixes need no companion 3X-UI
 PR: each project owns its services, certificates, configuration and data.

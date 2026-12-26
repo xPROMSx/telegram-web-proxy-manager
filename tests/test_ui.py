@@ -68,6 +68,19 @@ def terminal(code, answer=b'', args=(), env=None, input_tty=True, output_tty=Tru
 
 
 class ManagerUI(unittest.TestCase):
+    def test_premium_block_only_under_main_menu(self):
+        url=b'https://xpromsx.github.io/3x-ui-auto-nginx/premium/'
+        for answer, copy in ((b'2\n0\n','3X-UI, Xray, Telegram-прокси и AdGuard Home в одном меню.'),
+                             (b'1\n0\n','Manage 3X-UI, Xray, Telegram proxy, and AdGuard Home in one menu.')):
+            result,output,_=terminal(ROUTES,answer,env={'NO_COLOR':''})
+            self.assertEqual(result,0)
+            self.assertEqual(output.count(url),1)
+            self.assertIn(('VPS PREMIUM MANAGER · '+copy).encode(),output)
+            self.assertNotIn(b'\x1b',output)
+        for args in ((),('--help',),('--check',)):
+            _,output,_=terminal(ROUTES,b'0\n',args=args)
+            self.assertNotIn(url,output)
+
     def test_language_menus_and_all_six_one_shot_routes(self):
         for language, title, last in [('1','MAIN MENU','0. Exit'),('2','ГЛАВНОЕ МЕНЮ','0. Выход')]:
             for item, action in enumerate(('install:1:1','update','check','repair','link','uninstall'),1):
@@ -76,9 +89,9 @@ class ManagerUI(unittest.TestCase):
                     self.assertEqual(result,0)
                     self.assertTrue(title.encode() in output and last.encode() in output,'localized seven-entry menu')
                     self.assertEqual(output.count(b'SELECT LANGUAGE /'),1)
-                    self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v1.3.6'),2,
+                    self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v2.0.0'),2,
                                      'language and main menu each show the current version once')
-                    self.assertEqual(output.count(b'v1.3.6'),2)
+                    self.assertEqual(output.count(b'v2.0.0'),2)
                     self.assertTrue(('ROUTE:'+action).encode() in output,'operation/provenance preserved')
                     self.assertEqual(output.count(b'ROUTE:'),1)
 
@@ -90,7 +103,7 @@ class ManagerUI(unittest.TestCase):
             if args==('--install',): self.assertTrue(b'ROUTE:install:0:0' in output)
             else:
                 self.assertTrue(b'Usage:' in output)
-                self.assertEqual(output.count(b'Telegram Web Proxy Manager 1.3.6'),1)
+                self.assertEqual(output.count(b'Telegram Web Proxy Manager 2.0.0'),1)
         result = subprocess.run(['bash','-c','source ./telemt-web-manager.sh'],cwd=ROOT,capture_output=True)
         self.assertEqual((result.returncode,result.stdout,result.stderr),(0,b'',b''))
         result = subprocess.run(['python3','-c',"import importlib.util; s=importlib.util.spec_from_file_location('ui_import','lib/safety.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)"],cwd=ROOT,capture_output=True)
@@ -127,14 +140,14 @@ class ManagerUI(unittest.TestCase):
             for env,color in (({},True),({'NO_COLOR':''},False),({'TERM':'dumb'},False)):
                 result,output,_=terminal(ROUTES,language,env=env)
                 self.assertEqual(result,0)
-                self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v1.3.6'),2)
+                self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v2.0.0'),2)
                 self.assertEqual(b'\x1b[' in output,color)
         # A fixture source version proves the title is not a second literal pin.
         code='source <(sed "s/^readonly SCRIPT_VERSION=.*/readonly SCRIPT_VERSION=9.8.7/" ./telemt-web-manager.sh); ui_header TITLE'
         result,output,error=terminal(code,output_tty=False)
         self.assertEqual(result,0)
         self.assertEqual(output.count(b'TELEGRAM WEB PROXY MANAGER v9.8.7'),1)
-        self.assertTrue(b'1.3.6' not in output and b'\x1b' not in output+error)
+        self.assertTrue(b'2.0.0' not in output and b'\x1b' not in output+error)
 
     def test_actual_install_questions_keep_input_values(self):
         code='''source ./telemt-web-manager.sh

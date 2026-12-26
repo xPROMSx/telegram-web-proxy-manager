@@ -35,6 +35,7 @@ assert_rejected() {
 }
 certificate_health_contract
 printf 'ok - standalone free port 80 and exact generated hook accepted\n'
+NGINX_MODE=direct assert_rejected 'direct HTTPS with incompatible standalone renewal' certificate_renewal_contract
 for fixture_sockets in 'LISTEN 0 128 127.0.0.1:80 0.0.0.0:*' 'LISTEN 0 128 0.0.0.0:80 0.0.0.0:*' \
     'LISTEN 0 128 [::]:80 [::]:*' 'LISTEN 0 128 [::1]:80 [::]:*'; do
     assert_rejected "standalone listener $fixture_sockets" certificate_renewal_contract

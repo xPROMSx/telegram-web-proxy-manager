@@ -1,0 +1,234 @@
+"""Ubuntu HTTP defaults, direct TLS and the boundary to existing SNI routers."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from test_safety import s
+
+
+class DirectHTTPS(unittest.TestCase):
+    host = 'proxy.example.com'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.plan = self.root/'plan.json'
+        self.main = self.root/'nginx.conf'
+        self.main.write_text('events {} http { include conf.d/*.conf; include sites-enabled/*; }')
+        for name in ('conf.d', 'sites-enabled'):
+            (self.root/name).mkdir()
+        self.site = self.root/'sites-enabled/default'
+
+    def web(self, **kwargs):
+        s.nginx_plan(self.root, self.host, self.plan, site_digest='a'*64,
+                     manifest=self.root/'manifest.json', **kwargs)
+        return json.loads(self.plan.read_text())
+
+    def apply(self, plan):
+        for edit in plan['edits']:
+            path = Path(edit['path'])
+            if edit['content'] is None:
+                s.planned_unlink(self.plan, str(path))
+            else:
+                self.assertFalse(path.exists())
+                path.write_text(edit['content'])
+
+    def test_default_and_implicit_server_keep_precedence(self):
+        for flag in (' default_server', ''):
+            with self.subTest(flag=flag):
+                original = (f'server {{ listen 80{flag}; listen [::]:80{flag}; server_name _; }}'
+                            f'server {{ listen 443 ssl{flag}; server_name existing.example.com; }}')
+                self.site.write_text(original)
+                web = self.web()
+                self.assertEqual(web['mode'], 'direct')
+                self.assertEqual(len(web['edits']), 1)
+                source = web['edits'][0]['content']
+                for literal in ('listen 443 ssl http2;', 'X-Forwarded-For $realip_remote_addr;',
+                                '127.0.0.1:18080', 'access_log off;', 'error_log /dev/null crit;'):
+                    self.assertIn(literal, source)
+                for literal in ('proxy_protocol', '7444', '$http_x_forwarded_for'):
+                    self.assertNotIn(literal, source)
+                s.acme_plan(self.root, self.host, self.plan, '/var/lib/telemt-web-manager-acme')
+                acme = json.loads(self.plan.read_text())
+                self.apply(acme)
+                self.apply(self.web())
+                self.assertEqual(self.web()['edits'], [])
+                http = s.exact(s.Nginx(self.root).read(self.main),'http')[0]
+                self.assertEqual([n.path for n in s.exact(http.children,'server')][:2], [self.site]*2)
+                self.apply(self.web(uninstall=True))
+                self.assertEqual(self.site.read_text(), original)
+                Path(acme['edits'][0]['path']).unlink()
+
+    def test_changed_vhost_or_missing_route_is_never_adopted(self):
+        web = self.web()
+        self.apply(web)
+        vhost = Path(web['edits'][0]['path'])
+        vhost.write_text(vhost.read_text().replace('access_log off;', 'access_log on;'))
+        with self.assertRaises(ValueError): self.web()
+        vhost.unlink()
+        (self.root/'manifest.json').write_text('{}')
+        with self.assertRaises(ValueError): self.web()
+
+    def test_conflicts_do_not_edit_foreign_sites(self):
+        for directive in ('listen 443 ssl proxy_protocol;', 'listen 127.0.0.1:80;',
+                          'listen 443;', 'listen 80; server_name PROXY.example.com;',
+                          'listen 80; server_name *.example.com;'):
+            with self.subTest(directive=directive):
+                body = 'server { '+directive+' }'
+                self.site.write_text(body)
+                with self.assertRaises(ValueError): self.web()
+                self.assertEqual(self.site.read_text(), body)
+
+    def test_webroot_does_not_claim_an_unused_origin_candidate(self):
+        self.site.write_text('server { listen 127.0.0.1:18081; server_name local; }')
+        self.web(site_port=18082)
+        s.acme_plan(self.root,self.host,self.plan,'/var/lib/telemt-web-manager-acme')
+        self.assertEqual(len(json.loads(self.plan.read_text())['edits']),1)
+
+    def test_foreign_default_after_include_must_survive(self):
+        self.main.write_text('events {} http { include conf.d/*.conf; server { listen 80; } }')
+        with self.assertRaisesRegex(ValueError,'default_server'): self.web()
+
+    def test_stopped_nginx_and_foreign_ports(self):
+        from test_ui import terminal
+        code = '''source ./telemt-web-manager.sh
+TMP=$1 MENU_ACTION=1 UI_INTERACTIVE=1 UI_LANG=$2 BUSY=$3
+nginx_test() { echo validated; }
+nginx_runtime_identity() { echo verified; }
+nginx_port_owned() { return 1; }
+systemctl() { [[ $1 == start ]] || return 1; echo started; }
+ss() { if [[ $* == *":$BUSY" ]]; then echo busy; fi; }
+prepare_nginx'''
+        (self.root/'nginx-plan.json').write_text(json.dumps(self.web()))
+        for lang in ('ru','en'):
+            for busy,answer,success in (('7444',b'y\n',True),('none',b'n\n',False),
+                                        ('443',b'y\n',False),('80',b'y\n',False)):
+                with self.subTest(busy=busy,lang=lang,answer=answer):
+                    result,output,_=terminal(code,answer,args=(self.root,lang,busy))
+                    self.assertEqual(result==0,success)
+                    self.assertIn(b'validated',output)
+                    self.assertEqual(b'started' in output,success)
+                    if not success:
+                        self.assertIn(('Порт TCP' if lang=='ru' else 'TCP port').encode()
+                                      if busy!='none' else b'nginx.service',output)
+
+    def test_stream_remnants_do_not_select_direct(self):
+        (self.root/'stream-sni.d').mkdir()
+        with self.assertRaises(ValueError): self.web()
+
+    def test_fresh_inline_would_replace_foreign_file(self):
+        self.main.write_text(self.main.read_text()+'''
+stream { map $ssl_preread_server_name $route { default neighbor; }
+upstream neighbor { server 127.0.0.1:8443; }
+server { listen 443; proxy_protocol on; ssl_preread on; proxy_pass $route; } }''')
+        with self.assertRaises(ValueError): self.web()
+
+
+def ubuntu_nginx():
+    """Only called inside the disposable, offline boot image before guest prep."""
+    import http.server
+    import os
+    import socket
+    import subprocess
+    import threading
+    import time
+
+    assert Path('/.dockerenv').exists() and os.geteuid() == 0
+    root = Path('/etc/nginx')
+    host = DirectHTTPS.host
+    cert = Path('/etc/letsencrypt/live')/host
+    cert.mkdir(parents=True)
+    chain, key = cert/'fullchain.pem',cert/'privkey.pem'
+    def run(*args):
+        return subprocess.run(args, capture_output=True, check=True,timeout=15).stdout
+    run('openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','2','-subj','/CN='+host,
+        '-addext', 'subjectAltName=DNS:*.example.com','-keyout',key,'-out',chain)
+    class Origin(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.headers['X-Forwarded-For'].encode())
+        def log_message(self,*args): pass
+    def get(name, port, path='/'):
+        scheme = 'https' if port == 443 else 'http'
+        return run('curl','--noproxy','*','-fsS','--max-time','2','--cacert',chain,
+                   '--resolve',f'{name}:{port}:127.0.0.1','-H','X-Forwarded-For: 192.0.2.2',
+                   f'{scheme}://{name}{path}')
+    def routed():
+        code = '''source /src/telemt-web-manager.sh
+NGINX_MODE=direct TMP=/tmp SITE_ROOT=/tmp
+http_ok --cacert "$1" --resolve "$2:443:127.0.0.1" "https://$2/"'''
+        return subprocess.run(['bash','-c',code,'probe',chain,host],capture_output=True,timeout=10).returncode == 0
+    Path('/tmp/index.html').write_bytes(b'127.0.0.1')
+    def neighbors(ports):
+        return [get(name,port) for port in ports for name in ('other.example.com','unknown.example.com')]
+    def wait(predicate):
+        for _ in range(80):
+            try:
+                if predicate(): return
+            except subprocess.CalledProcessError: pass
+            time.sleep(.05)
+        raise AssertionError('Nginx route did not converge')
+    def apply():
+        for edit in json.loads(plan.read_text())['edits']:
+            if edit['content'] is None: s.planned_unlink(plan,edit['path'])
+            else:
+                with open(edit['path'],'x') as output: output.write(edit['content'])
+        run('nginx','-t')
+        run('nginx','-s','reload')
+    plan = Path('/tmp/twpm-plan.json')
+    webroot = Path('/var/lib/telemt-web-manager-acme')
+    token = webroot/'.well-known/acme-challenge/twpm'
+    token.parent.mkdir(parents=True)
+    token.write_text('token')
+    (webroot/'.telemt-web-manager').write_text(host+'\n')
+    for module in (root/'modules-enabled').glob('*stream*'): module.unlink()
+    with socket.socket() as busy, http.server.HTTPServer(('127.0.0.1',18080),Origin) as origin:
+        busy.bind(('127.0.0.1',7444))
+        busy.listen()
+        threading.Thread(target=origin.serve_forever,daemon=True).start()
+        for default in ('stock','implicit','explicit'):
+            if default != 'stock':
+                (root/'sites-enabled/default').unlink()
+                flag = ' default_server' if default == 'explicit' else ''
+                (root/'sites-enabled/default').write_text(
+                    f'server {{ listen 80{flag}; listen 443 ssl{flag}; server_name other.example.com; '
+                    f'ssl_certificate {chain}; ssl_certificate_key {key}; return 200 "neighbor"; }}')
+            ports = (80,) if default == 'stock' else (80,443)
+            # Even with inherited RealIP trust, the proxy must use the TCP peer.
+            (root/'conf.d/real-ip.conf').write_text('set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For;')
+            before = {p:p.read_bytes() for p in root.rglob('*') if p.is_file()}
+            run('nginx','-t')
+            run('nginx')
+            try:
+                replies = neighbors(ports)
+                s.acme_plan(root,host,plan,webroot)
+                apply()
+                wait(lambda:get(host,80,'/.well-known/acme-challenge/twpm') == b'token')
+                s.acme_state(root,host,webroot)
+                assert not routed(), 'a neighbor with a trusted wildcard cert must not pass HTTPS readiness'
+                s.nginx_plan(root,host,plan,webroot,site_digest='a'*64)
+                apply()
+                wait(routed)
+                assert get(host,443,'/inert-log-marker') == b'127.0.0.1'
+                assert neighbors(ports) == replies
+                s.nginx_plan(root,host,plan,webroot)
+                assert not json.loads(plan.read_text())['edits']
+                s.nginx_plan(root,host,plan,webroot,uninstall=True)
+                apply()
+                wait(lambda:not routed())
+                assert neighbors(ports) == replies
+                assert all(p.read_bytes()==raw for p,raw in before.items())
+                assert get(host,80,'/.well-known/acme-challenge/twpm') == b'token'
+                assert all(b'inert-log-marker' not in log.read_bytes() for log in Path('/var/log/nginx').glob('*.log'))
+            finally:
+                run('nginx','-s','quit')
+                wait(lambda:not Path('/run/nginx.pid').exists())
+            s.nginx_http_file(root,True).unlink()
+        origin.shutdown()
+
+
+if __name__ == '__main__':
+    ubuntu_nginx()

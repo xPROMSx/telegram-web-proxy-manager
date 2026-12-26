@@ -371,7 +371,7 @@ live ACME renewal or VPS systemd/TLS acceptance.
 with isolated command files, a mocked immutable platform and a mocked apt-get.
 It covers single confirmation, Y/y, decline/default, CLI even on TTY, redirected
 output, fixed package deduplication, mandatory executable recheck, apt update and
-install failures, unavailable apt, Nginx prerequisite refusal, Uninstall extras and
+install failures, unavailable apt, Nginx package consent, Uninstall extras and
 post-install conntrack systemd PATH refusal. Platform/action PID equality proves
 continuation without a manager restart; no CI package set is changed by these tests.
 
@@ -528,6 +528,28 @@ unsafe/conflicting launcher paths, failed second-wrapper publication and signal
 interruption. Current-brand/version assertions run alongside the existing SemVer,
 no-candidate-execution and recovery-barrier bootstrap tests. Persistent legacy
 paths and markers remain compatibility ABI; the GitHub repository is renamed manually.
+
+## TWPM 2.0 direct HTTPS candidate
+
+Both Ubuntu jobs run `test_nginx_direct.py` in the offline throwaway boot
+image before creating the guest. Real distribution Nginx, curl, local TLS
+trust, HTTP-01 token serving and occupied 7444 exercise the stock site, an
+implicit default and an explicit default. A local HTTP echo service verifies
+the forwarded socket peer with spoofed input. The test compares neighbor
+responses and source bytes and checks for a harmless path marker in logs.
+PTY dependency tests simulate absent tools, APT consent, refusal, errors and
+retry. No live package mirror or public CA participates in that simulation.
+
+After historical recovery and Fresh SNI checks, the boot guest removes the
+installation, restores its package configuration and uses a local webroot
+lineage fixture for direct Fresh Install, Check, Repair, equal-version Update
+and Uninstall with a real listener on 7444. DNS and GitHub are offline fixtures.
+`update_transactions.py` covers both modes with real files, nonempty DATA,
+activation, rollback and crash recovery, simulated releases and services.
+`uninstall.sh` also verifies direct reinstallation without reissuance.
+Fresh harnesses expose the two current extension points on private copies of
+historical routers. Parser and reverse-plan tests retain original inline cases.
+Public ACME, a real VPS and the Telegram client require separate level 2 acceptance.
 
 ## Stream include compatibility
 

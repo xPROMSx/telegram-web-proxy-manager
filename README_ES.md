@@ -37,7 +37,7 @@ En lugar de configurar Telemt, HTTPS y el sitio a mano, puedes gestionar el prox
 Puedes utilizar TWPM junto con [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx), [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) o de forma independiente con otra configuración compatible de Nginx. Los proyectos pueden compartir un VPS y gestionar sus propios servicios, ajustes y datos de manera independiente.
 
 > [!IMPORTANT]
-> **Nginx debe estar instalado y configurado con un esquema stream/SNI compatible.** TWPM no instala Nginx, 3X-UI ni Xray. Necesitas un dominio exclusivo que no esté en uso.
+> **v2.0.0 es una versión candidata.** El menú ofrece instalar Nginx de Ubuntu con tu permiso. Admite HTTPS directo en 443 o dos include del enrutador SNI existente. Se conservan los sitios. La versión publicada v1.3.6 requiere SNI ya configurado.
 
 ## ✨ Características
 
@@ -52,16 +52,14 @@ Puedes utilizar TWPM junto con [**3X-UI AUTO NGINX**](https://github.com/xPROMSx
 
 ## 🚀 Inicio rápido
 
-Necesitas un **VPS con Ubuntu 24.04 o 26.04**, acceso **root**, Nginx en funcionamiento con una configuración SNI compatible y **un dominio o subdominio exclusivo**. Su registro DNS A debe apuntar a la IPv4 pública del VPS. El puerto TCP/80 debe ser accesible para obtener el certificado HTTPS y el TCP/443 para las conexiones del proxy.
+Usa Ubuntu 24.04 o 26.04, acceso root y un dominio libre con un único registro A a la IPv4 pública y sin AAAA. Permite TCP/80 para el certificado y TCP/443 para el proxy.
 
 > [!IMPORTANT]
 > El dominio del proxy de Telegram debe estar **libre**. No reutilices el dominio del panel de 3X-UI, REALITY, Vision ni de otro sitio existente en Nginx.
 
-**Si ya tienes instalado 3X-UI AUTO NGINX**, abre su menú principal y selecciona **4 — Telegram Web Proxy Manager**. Desde ahí puedes instalar TWPM o ejecutar la instalación existente.
+Para pasar de 1.x, desinstala el proxy desde el menú, verifica y elimina los dos archivos del gestor y ambos lanzadores, y vuelve a instalar. No se transfieren DATA, el secreto ni el enlace. [1.x → 2.0](docs/OPERATIONS.md#switching-from-1x-to-20)
 
-**Si ya tienes instalado XRAY AUTO LITE**, selecciona **3 — Telegram Web Proxy Manager** en su menú, en una versión compatible de Ubuntu.
-
-**Para instalarlo de forma independiente** en un VPS con Nginx compatible, ejecuta como root:
+AUTO (4) y LITE (3) instalan **v1.3.6**. Para 2.0 inicia TWPM directamente. El comando instala la última versión estable. Tras publicarse 2.0 elige **Install Telegram proxy**.
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/main/install.sh)
@@ -112,12 +110,12 @@ Cada diseño contiene **11 archivos locales**, con varias páginas, estilos e il
 
 **Dos proyectos independientes, una infraestructura compatible.** [3X-UI AUTO NGINX](https://github.com/xPROMSx/3x-ui-auto-nginx) instala y administra 3X-UI/Xray y la configuración compartida de Nginx. **Telegram Web Proxy Manager** añade un proxy Telegram WEB independiente utilizando el enrutamiento compatible de Nginx y su propio dominio.
 
-- **Orden recomendado:** instala primero 3X-UI AUTO NGINX y después TWPM. El primer proyecto instala Nginx; TWPM no lo instala.
+- Si usas ambos proyectos, instala primero AUTO o LITE. TWPM conserva las reglas del cortafuegos y las fuentes de APT.
 - **Uso compartido de TCP/443:** el enrutamiento SNI permite alojar los servicios en un mismo VPS sin sustituir las rutas existentes de 3X-UI.
 - **Mantenimiento independiente:** TWPM administra sus propios Telemt, sitio y certificados sin asumir el control de la configuración ni los datos de 3X-UI.
 - **Compatibilidad con Backup v3:** el 3X-UI AUTO NGINX actual reconoce las configuraciones habituales de TWPM. Sin embargo, el Backup de 3X-UI **no sustituye una copia de seguridad de los datos propios de Telemt**.
 
-**También se admiten otras configuraciones de Nginx** que cumplan los patrones stream/SNI conocidos por TWPM, incluidas algunas con archivos `include` independientes. El gestor no reconfigura cualquier instalación de Nginx: rechaza de forma segura los patrones desconocidos o conflictivos. [Requisitos técnicos](docs/OPERATIONS.md#nginx-requirements).
+**SNI** · **También se admiten otras configuraciones de Nginx** que cumplan los patrones stream/SNI conocidos por TWPM, incluidas algunas con archivos `include` independientes. El gestor no reconfigura cualquier instalación de Nginx: rechaza de forma segura los patrones desconocidos o conflictivos. [Requisitos técnicos](docs/OPERATIONS.md#nginx-requirements).
 
 TWPM también admite [**XRAY AUTO LITE**](https://github.com/xPROMSx/Xray-Auto-Lite) con una configuración compatible de Nginx y una versión de Ubuntu admitida.
 
@@ -138,7 +136,7 @@ Puedes comprobar el estado de la instalación desde el menú y, cuando sea neces
 
 - **Sistema:** Ubuntu 24.04 / 26.04, x86_64 o ARM64; acceso root y systemd.
 - **Red:** dominio o subdominio exclusivo, registro DNS A correcto y acceso a los puertos TCP necesarios.
-- **Nginx:** configuración stream/SNI compatible y ya existente. El gestor no instala Nginx, 3X-UI ni Xray, ni administra la política general del cortafuegos del sistema; Telemt utiliza sus propios mecanismos de conntrack y cortafuegos.
+- **Nginx** · [v1.3.6 · SNI / v2.0.0 · HTTPS, SNI](docs/OPERATIONS.md#nginx-requirements)
 - **Telemt:** lo instala TWPM; la versión base verificada para instalaciones nuevas es la **3.5.16** y Universal Update funciona por separado.
 
 El proyecto pasa pruebas automatizadas y de integración en las versiones de Ubuntu admitidas, incluidas pruebas reales de Nginx y Telemt. Las configuraciones no estándar de Nginx requieren una verificación de compatibilidad independiente. [Cobertura y limitaciones de las pruebas](docs/CI-COVERAGE.md).
