@@ -54,7 +54,9 @@ cp -r tests/fixtures/nginx-3x-ui "$NGINX_ROOT"
 mkdir -p "$NGINX_ROOT/conf.d" "$ACME_ROOT/.well-known/acme-challenge"
 printf '%s\n' "$DOMAIN" >"$ACME_ROOT/.telemt-web-manager"
 helper acme-plan "$NGINX_ROOT" "$DOMAIN" "$TMP/acme-plan.json" "$ACME_ROOT"
-jq -rj '.edits[0].content' "$TMP/acme-plan.json" >"$NGINX_ROOT/conf.d/telemt-web-manager-acme.conf"
+acme_site=$(jq -er '.edits[0].path' "$TMP/acme-plan.json")
+[[ $acme_site == "$NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf" ]]
+jq -rj '.edits[0].content' "$TMP/acme-plan.json" >"$acme_site"
 printf '[renewalparams]\nauthenticator = webroot\nwebroot_path = %s,\n' "$ACME_ROOT" >"$CERT_ROOT/renewal/$DOMAIN.conf"
 jq --arg acme "$ACME_ROOT" '.acme_webroot=$acme' "$STATE/manifest.json" >"$TMP/manifest"
 cp "$TMP/manifest" "$STATE/manifest.json"

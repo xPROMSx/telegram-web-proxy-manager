@@ -45,6 +45,43 @@ class IncludeTests(unittest.TestCase):
             path = self.root / name
             path.write_text(path.read_text().replace('/etc/nginx', str(self.root)))
 
+    def test_sni_acme_preserves_first_http_site(self):
+        webroot = '/var/lib/telemt-web-manager-acme'
+        def plan(ipv6=False):
+            s.acme_plan(self.root, self.host, self.output, webroot, ipv6=ipv6)
+            return json.loads(self.output.read_text())
+        sites = self.root / 'sites-enabled'
+        before = self.snapshot()
+        edit = plan()['edits'][0]
+        self.assertEqual(Path(edit['path']), sites / 'zz-telemt-web-manager-acme.conf')
+        self.assertEqual(self.snapshot(), before)
+        # A retained legacy file stays in conf.d even with a later include.
+        legacy = self.root / 'conf.d/telemt-web-manager-acme.conf'
+        legacy.write_text(edit['content'])
+        saved = self.snapshot()
+        self.assertEqual(plan()['edits'], [])
+        self.assertEqual(self.snapshot(), saved)
+
+    def test_sni_implicit_listen_default(self):
+        sites = self.root / 'sites-enabled'
+        for path in sites.iterdir():
+            if path.is_file(): path.unlink()
+        for ipv6 in (True, False):
+            for listen in ('', 'listen 80;'):
+                with self.subTest(ipv6=ipv6, listen=listen):
+                    late = sites / 'zzz-other.conf'
+                    late.write_text(f'server {{ {listen} server_name other.example.com; }}')
+                    before = self.snapshot()
+                    args = (self.root, self.host, self.output, '/var/lib/telemt-web-manager-acme')
+                    with self.assertRaisesRegex(ValueError, 'default_server'):
+                        s.acme_plan(*args, ipv6=ipv6)
+                    self.assertEqual(self.snapshot(), before)
+                    early = sites / 'early.conf'
+                    late.rename(early)
+                    s.acme_plan(*args, ipv6=ipv6)
+                    self.assertEqual(len(json.loads(self.output.read_text())['edits']), 1)
+                    early.unlink()
+
     def test_pr99_http_origin_install_check_uninstall_preserves_neighbor(self):
         stream = self.root / 'stream-enabled/stream.conf'
         self.assertIn('server 127.0.0.1:8443 max_fails=0;', stream.read_text())
@@ -137,7 +174,7 @@ class IncludeTests(unittest.TestCase):
                 self.apply(self.plan())
                 self.assertEqual(self.plan()['edits'], [])
                 self.apply(self.plan(uninstall=True))
-                (self.root / 'conf.d/telemt-web-manager-acme.conf').unlink()
+                (self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf').unlink()
                 self.assertEqual(self.snapshot(), before)
 
     def test_localhost_exception_does_not_accept_wildcards_or_regex(self):

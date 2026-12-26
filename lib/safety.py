@@ -1220,7 +1220,7 @@ def acme_plan(root, host, output, webroot, ipv6=False):
     nodes = parser.read(parser.root / "nginx.conf")
     http = exact(nodes, "http")[0]
     target, earlier = http_placement(parser, http)
-    acme = nginx_http_file(parser.root, True, target=target if ipv6 else None)
+    acme = nginx_http_file(parser.root, True, target=target)
     defaults = {}
     port80 = set()
     for server in exact(http.children, "server"):
@@ -1233,6 +1233,8 @@ def acme_plan(root, host, output, webroot, ipv6=False):
                 domain(name) # No wildcard/regex/escaped/dynamic name precedence.
             require(name != host or server.path.name == "telemt-web-manager.conf")
         listens = exact(server.children, "listen")
+        if not listens:
+            defaults.setdefault((80, False), server)
         if not any(n.args[1] in ("80", "0.0.0.0:80", "[::]:80") for n in listens):
             continue
         require(len(listens) in (1, 2)
@@ -1259,8 +1261,7 @@ def acme_plan(root, host, output, webroot, ipv6=False):
                 require(id(n) in port80, "unrecognized port 80 topology")
     edits = []
     if not acme.exists():
-        if ipv6:
-            preserve_defaults(defaults, earlier, None, acme, ipv6)
+        preserve_defaults(defaults, earlier, None, acme, ipv6)
         edits = [{"path": str(acme), "content": render_acme(host, webroot, ipv6), "old": None}]
     Path(output).write_text(json.dumps({
         "snapshot": {str(p): hashlib.sha256(s.encode()).hexdigest() for p, s in parser.sources.items()},

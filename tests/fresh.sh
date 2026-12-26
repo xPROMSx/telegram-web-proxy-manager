@@ -296,7 +296,7 @@ if [[ -n ${FIXTURE_FAILURE:-} ]]; then
             printf 'ok - %s refused before issuance; no preexisting state adopted/deleted\n' "$FIXTURE_FAILURE"
             exit 0;;
     esac
-    [[ -f $ACME_ROOT/.telemt-web-manager && -f $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf ]]
+    [[ -f $ACME_ROOT/.telemt-web-manager && -f $NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf ]]
     [[ $(cat "$SANDBOX/issuance-count") == issued ]]
     cmp -s "$SANDBOX/expected-hook" "$RENEW_HOOK"
     cmp -s "$SANDBOX/post-acme-assets" <(find "$CERT_ROOT" "$ACME_ROOT" -type f ! -path "$RENEW_HOOK" -exec sha256sum {} + | sort)

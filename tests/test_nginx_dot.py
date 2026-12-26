@@ -116,7 +116,7 @@ class DotTests(unittest.TestCase):
                     planner = s.nginx_keepalive_plan
                     args = (manifest,)
                 else:
-                    vhost = root / 'conf.d/telemt-web-manager-acme.conf'
+                    vhost = root / 'sites-enabled/zz-telemt-web-manager-acme.conf'
                     planner = s.acme_plan
                     args = ()
                 before = self.snapshot(root)

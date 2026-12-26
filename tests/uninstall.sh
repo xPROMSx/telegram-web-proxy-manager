@@ -521,7 +521,8 @@ DOC
             source "$case_dir/domain-change.sh" >"$case_dir/domain-cleanup.log" 2>&1
             [[ ! -e $STATE && ! -e $RENEW_HOOK ]]
             if [[ $kind == webroot ]]; then
-                [[ ! -e $ACME_ROOT && ! -e $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf && ! -e $CERT_ROOT/live/$old_domain ]]
+                [[ ! -e $ACME_ROOT && ! -e $NGINX_ROOT/conf.d/telemt-web-manager-acme.conf &&
+                   ! -e $NGINX_ROOT/sites-enabled/zz-telemt-web-manager-acme.conf && ! -e $CERT_ROOT/live/$old_domain ]]
             else
                 [[ -f $CERT_ROOT/live/$old_domain/fullchain.pem ]]
             fi

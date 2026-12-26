@@ -478,7 +478,7 @@ printf 'INSTALL_CONTINUED\\n'
         path = self.root / 'sites-enabled/80.conf'
         path.write_text(self.webroot_http())
         before = self.snapshot()
-        acme = self.root / 'conf.d/telemt-web-manager-acme.conf'
+        acme = self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf'
         own_root = '/var/lib/telemt-web-manager-acme'
         s.acme_plan(self.root, 'proxy.example.com', self.plan, own_root)
         plan = json.loads(self.plan.read_text())
@@ -523,7 +523,7 @@ printf 'INSTALL_CONTINUED\\n'
         self.assertEqual(len(self.plan_nginx()['edits']), 2)
         self.assertEqual(before, self.snapshot())
         own_root = '/var/lib/telemt-web-manager-acme'
-        acme = self.root / 'conf.d/telemt-web-manager-acme.conf'
+        acme = self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf'
         try:
             s.acme_plan(self.root, 'proxy.example.com', self.plan, own_root)
         finally:
@@ -562,7 +562,7 @@ printf 'INSTALL_CONTINUED\\n'
         s.acme_plan(self.root, 'proxy.example.com', self.plan, own_root)
         self.assertEqual(before, self.snapshot())
         self.assertEqual(json.loads(self.plan.read_text())['edits'], [dict(
-            path=str(self.root / 'conf.d/telemt-web-manager-acme.conf'),
+            path=str(self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf'),
             content=s.render_acme('proxy.example.com', own_root), old=None)])
 
     def test_current_3x_host_guard_is_foreign_content(self):
@@ -577,7 +577,7 @@ printf 'INSTALL_CONTINUED\\n'
             s.nginx_plan(self.root,'proxy.example.com',self.plan,site_digest='a'*64)
             s.acme_plan(self.root,'proxy.example.com',self.plan,'/var/lib/telemt-web-manager-acme')
             edits=json.loads(self.plan.read_text())['edits']
-            self.assertEqual([e['path'] for e in edits],[str(self.root/'conf.d/telemt-web-manager-acme.conf')])
+            self.assertEqual([e['path'] for e in edits],[str(self.root/'sites-enabled/zz-telemt-web-manager-acme.conf')])
             self.assertEqual(before,self.snapshot())
             Path(edits[0]['path']).write_text(edits[0]['content'])
             s.acme_plan(self.root,'proxy.example.com',self.plan,'/var/lib/telemt-web-manager-acme')
@@ -602,7 +602,7 @@ printf 'INSTALL_CONTINUED\\n'
                 self.assertEqual(len(self.plan_nginx()['edits']), 2)
                 s.acme_plan(self.root, 'proxy.example.com', self.plan, own_root)
                 self.assertEqual(before, self.snapshot())
-                acme = self.root / 'conf.d/telemt-web-manager-acme.conf'
+                acme = self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf'
                 self.assertEqual(json.loads(self.plan.read_text())['edits'], [dict(
                     path=str(acme), content=s.render_acme('proxy.example.com', own_root), old=None)])
                 acme.write_text(s.render_acme('proxy.example.com', own_root))
@@ -622,7 +622,7 @@ printf 'INSTALL_CONTINUED\\n'
                 with self.assertRaises(ValueError):
                     s.acme_plan(self.root, 'proxy.example.com', self.plan, '/var/lib/telemt-web-manager-acme')
                 self.assertEqual(before, self.snapshot())
-                self.assertTrue(all(not e['path'].endswith('/telemt-web-manager-acme.conf')
+                self.assertTrue(all(not e['path'].endswith('telemt-web-manager-acme.conf')
                                     for e in json.loads(self.plan.read_text())['edits']))
         path.write_text(original)
         before = self.snapshot()
@@ -660,8 +660,9 @@ printf 'INSTALL_CONTINUED\\n'
                     s.acme_plan(self.root, 'proxy.example.com', self.plan, '/var/lib/telemt-web-manager-acme')
                 self.assertEqual(before, self.snapshot())
                 self.assertFalse((self.root / 'conf.d/telemt-web-manager-acme.conf').exists())
+                self.assertFalse((self.root / 'sites-enabled/zz-telemt-web-manager-acme.conf').exists())
                 if self.plan.exists():
-                    self.assertTrue(all(not edit['path'].endswith('/telemt-web-manager-acme.conf')
+                    self.assertTrue(all(not edit['path'].endswith('telemt-web-manager-acme.conf')
                                         for edit in json.loads(self.plan.read_text())['edits']))
 
     def test_foreign_http_bodies_do_not_control_twpm_challenge(self):

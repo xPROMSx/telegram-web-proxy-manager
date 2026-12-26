@@ -273,9 +273,10 @@ HTTP-01 token probe; accepting a plan does not certify foreign body syntax.
 TWPM uses its own `/var/lib/telemt-web-manager-acme` webroot. The marker
 contains the hostname on the first line. Dual-stack webroots have a second
 line, `ipv6`, to detect a replaced ACME template even after Uninstall
-removes the deployment manifest. IPv4 markers stay unchanged. For dual-stack
-HTTP-01, the last available standard HTTP include also applies to SNI
-installations. Retained sites stay in place. A saved IPv4-only webroot
+removes the deployment manifest. IPv4 markers stay unchanged. For SNI installations with or without AAAA, new HTTP-01 sites use
+the last available standard HTTP include. A server without `listen` counts
+as an IPv4 port 80 site. TWPM refuses a placement that would change the
+implicit default before writing the file. Retained sites stay in place. A saved IPv4-only webroot
 cannot validate a new AAAA. Review the renewal configuration before retrying.
 TWPM leaves the external `/var/www/acme` untouched.
 Port-80 runtime/config disagreement also causes refusal, preventing pending
@@ -1204,7 +1205,7 @@ requires manual review” and retains backup evidence; Telemt is not resurrected
 `/var/lib/telemt-web-manager/certificate.json` и затем пустой каталог
 `/var/lib/telemt-web-manager`. Для webroot также удаляются
 `/var/lib/telemt-web-manager-acme` с маркером и пустым каталогом challenges,
-`/etc/nginx/conf.d/telemt-web-manager-acme.conf` (или `/etc/nginx/sites-enabled/zz-telemt-web-manager-acme.conf` при прямом HTTPS) и старая линия сертификата вместе с закрытым ключом:
+`/etc/nginx/conf.d/telemt-web-manager-acme.conf` (или `/etc/nginx/sites-enabled/zz-telemt-web-manager-acme.conf`) и старая линия сертификата вместе с закрытым ключом:
 `/etc/letsencrypt/live/OLD_DOMAIN`, `/etc/letsencrypt/archive/OLD_DOMAIN`,
 `/etc/letsencrypt/renewal/OLD_DOMAIN.conf`. OLD_DOMAIN означает прежний домен.
 Для standalone эти три объекта сертификата сохраняются и могут продлеваться

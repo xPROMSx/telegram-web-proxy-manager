@@ -24,6 +24,10 @@ if [[ $# == 0 ]]; then
     cp tests/fixtures/nginx-http80-3x.conf "$test_dir/nginx/conf.d/foreign-http.conf"
 
 fi
+# Distinguish the implicit default from the TWPM challenge server's 404.
+neighbor_dir="$test_dir/nginx/conf.d"
+if [[ -d $test_dir/nginx/sites-enabled ]]; then neighbor_dir="$test_dir/nginx/sites-enabled"; fi
+printf '%s\n' 'server { listen 80; server_name other.example.com; return 200 "neighbor"; }' >"$neighbor_dir/00-neighbor.conf"
 python3 lib/safety.py nginx-site-plan "$test_dir/nginx" proxy.example.com "$test_dir/site-plan.json" "$test_dir/acme" "$(printf 'a%.0s' {1..64})"
 
 mkdir -p "$test_dir/acme/.well-known/acme-challenge"
@@ -119,6 +123,15 @@ if [[ $# == 0 ]]; then
     /usr/sbin/nginx -t -p "$test_dir/" -c "$test_dir/nginx/with-dot.conf"
     printf 'ok - real Nginx accepts a foreign DoT include with stream TLS and connection limiting\n'
 fi
+acme_site=$(jq -er '.edits[0].path' "$test_dir/acme-plan.json")
+mv "$acme_site" "$test_dir/pending-acme"
+check_http_neighbor() {
+    local name
+    for name in other.example.com unknown.example.com; do
+        [[ $(curl --noproxy '*' -fsS --max-time 5 --resolve "$name:18082:127.0.0.1" \
+            "http://$name:18082/") == neighbor ]]
+    done
+}
 python3 "$root/tests/origin.py" >"$test_dir/origin.log" 2>&1 &
 origin_pid=$!
 /usr/sbin/nginx -p "$test_dir/" -c "$test_dir/nginx/nginx.conf" -g 'daemon off;' >"$test_dir/nginx.log" 2>&1 &
@@ -193,6 +206,8 @@ http_ok() {
     fi
     [[ $code == 0 && $output == 200 ]]
 }
+check_http_neighbor
+mv "$test_dir/pending-acme" "$acme_site"
 # Correct configuration is on disk before reload returns; activation is delayed.
 cp "$test_dir/planned-stream" "$(cat "$test_dir/active-stream-path")"
 nginx_reload
@@ -224,6 +239,8 @@ grep -qx canonical "$test_dir/body"
 curl --noproxy '*' -fsS --max-time 5 --resolve proxy.example.com:18082:127.0.0.1 \
     http://proxy.example.com:18082/.well-known/acme-challenge/probe -o "$test_dir/challenge"
 [[ $(cat "$test_dir/challenge") == challenge-fixture ]]
+check_http_neighbor
+printf 'ok - HTTP neighbor and unknown name preserved across HTTP-01 activation\n'
 [[ $(curl --noproxy '*' -s --max-time 5 -o /dev/null -w '%{http_code}' \
     --resolve proxy.example.com:18082:127.0.0.1 http://proxy.example.com:18082/other) == 404 ]]
 if [[ -f $test_dir/nginx/sites-enabled/80.conf ]]; then
