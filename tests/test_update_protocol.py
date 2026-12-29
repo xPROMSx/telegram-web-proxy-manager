@@ -65,6 +65,13 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual([c[1] for c in probe.calls].count('/api/v1/up'),2)
         self.assertEqual(probe.calls[-1][0],'DELETE')
         self.assertNotIn(probe.key,repr(probe.calls))
+    def test_short_session_omits_only_downlink(self):
+        probe=Protocol(); probe.run(full=False)
+        self.assertEqual([(method,path.split('?')[0]) for method,path,_,_ in probe.calls],
+                         [('GET','/'),('POST','/api/v1/session'),('POST','/api/v1/session'),
+                          ('POST','/api/v1/up'),('POST','/api/v1/up'),('DELETE','/api/v1/session')])
+        for defect in ('welcome','token','window','session-replay','ack','close'):
+            with self.subTest(defect=defect),self.assertRaises(ValueError): Protocol(defect).run(full=False)
     def test_ping_replay_and_pong_when_server_emits_ping(self):
         probe=Protocol(ping=True); probe.run()
         self.assertEqual([c[1] for c in probe.calls].count('/api/v1/down'),2)

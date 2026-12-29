@@ -391,7 +391,8 @@ duplicate/malformed/ambiguous metadata, inventory drift, signed annotated tags,
 commit/asset changes and both-architecture archive/sidecar/receipt agreement.
 `test_update_protocol.py` checks authenticated Hello/Welcome, session replay,
 uplink sequence/ack/replay even without conveyor negotiation, optional conveyor,
-bounded idle 204 or Ping/Pong downlink, DELETE and malformed/decoy negatives. HTTP
+bounded idle 204 or Ping/Pong downlink, DELETE and malformed/decoy negatives.
+Short WEB retains all session and uplink checks while omitting downlink. HTTP
 transport is real for its bounded-header/body cases; protocol responses are fixtures.
 
 `test_update_snapshot.py` uses real temporary files and bounded streaming, including
@@ -404,6 +405,12 @@ Service/API/isolation are explicitly mocked there. Synthetic compatible 4.0.0 an
 incompatible/no-op/quota-reset candidates use the same policy as 3.5.13, including
 ARM receipt policy; they are not an upstream 4.0.0 runtime claim. Late objective
 failures restore full DATA/receipt/binary and prior controls without retries.
+Faults include initial permissions, both WEB sessions, changed process and
+journal at commit, failed commit publication, route loss, restart failure
+and quota loss on restart. Mock time covers slow readiness and the independent
+15-second recovery observation. A simulated systemd start budget uses the
+generated unit's burst limit. A precheck refusal preserves an unchanged old
+process with previous restarts.
 
 Bounded safety regressions distinguish exact manager-owned controls from valid
 certificate renewal and foreign firewall/Nginx changes, including pre-stop aborts
@@ -450,9 +457,10 @@ exercises the official 3.5.12 baseline and full
 private namespaces/cgroups and strict parser, stopped full-DATA rehearsal/quota
 readback, authenticated WEB, PID-owned listener, real local/public-path Nginx TLS/
 HTTP and actual journal. Public-path DNS resolves to the guest fixture, not the
-Internet. Acceptance dwells 150 seconds, restarts gracefully and dwells 45 seconds;
-Timed samples retain process/cgroup/path/journal/deployment checks; full WEB runs
-once at each readiness and lightweight WEB once at each interval end.
+Internet. Full WEB runs in precheck and after the controlled live restart.
+The two isolated DATA cycles and first live launch use short WEB. There is no
+mandatory successful-update dwell. The independent conntrack regression in
+`runtime.sh` retains its measured post-readiness observation.
 The real Update and power-cut rollback use actual empty baseline quota
 `{"last_reset_epoch_secs":0,"users":{}}`, with no synthetic production user.
 A separate private CI rehearsal tests a non-empty user with a noncanonical top-level
@@ -467,8 +475,19 @@ Eleven real unsafe DATA objects include same-device bind mounts, devices, ACL an
 capability xattrs. A committed reboot proves the new generation starts through the
 exact gate. The host then abruptly kills only the disposable QEMU container during
 a second nonterminal Update; the next real boot restores old binary/full DATA/
-receipt, rejects candidate-only data, proves old health and opens the gate under
-the real recovery unit. Guest transport uses recorded, separately verified official
+receipt, verifies restored nonempty file contents, rejects candidate-only data
+and proves old health under the real recovery unit. After the terminal rollback
+boot, another real 3.5.12 → 3.5.13 update must succeed.
+
+`TWM_UPDATE_TIMING` uses the guest monotonic clock around UpdateEngine.update()
+for the receiptless and retry cases. It separates preparation, both stop calls
+through first verified process/listener, first checks and final checks through
+commit and cleanup. These intervals exclude outer CLI setup and do not measure
+client-visible outages. `TWM_RECOVERY_TIMING` measures recovery service start to
+the first observed ROLLBACK_COMPLETE on the same boot. The host also times
+power cut to verified recovery across the reboot.
+
+Guest transport uses recorded, separately verified official
 metadata/artifacts because the guest has no NIC; this does not replace the live
 GitHub provenance step. Self-signed certificates/local renewal metadata avoid ACME.
 
@@ -625,7 +644,9 @@ scripts follow the current 3.5.16 pin. The existing ARM job checks both historic
 Existing QEMU historical update, rollback and hard-power-loss assertions remain
 3.5.12 -> 3.5.13. After completing them, the same disposable guest performs a real
 Fresh Install 3.5.16, writes baseline receipt/generation/gate, starts the service,
-verifies WEB/Check and repeats Install without changing managed controls. Only
+verifies WEB/Check and repeats Install without changing managed controls.
+Equal-version Update on 3.5.16 must preserve the running process and receipt
+for both SNI and Direct HTTPS. Only
 DNS/GitHub transport is adapted; the certificate is an independently trusted local
 fixture. `TWM_FRESH_3516_OK` is required by the host evidence checker.
 
@@ -649,8 +670,8 @@ and error presentation, color/NO_COLOR/dumb/unknown terminals and committed Fres
 link display. Redirected stdin, stdout or stderr cannot disclose the link. Fresh
 service/readiness operations remain mocked; no captured credentials enter reports.
 
-`test_update_progress.py` preserves the deadline/sleep assertions and checks all
-five Russian stages, 150/45 display, plain dumb terminals, English redirected
+`test_update_progress.py` checks all five Russian stages, versions, absence of
+countdowns or renderer sleeps, plain dumb terminals, English redirected
 output and real transaction-fixture success/equal-version/rollback/CRITICAL
 results. Filesystem journal authority is real; release/service/isolation and
 acceptance timing are fixture-controlled. Existing Update and lifecycle suites

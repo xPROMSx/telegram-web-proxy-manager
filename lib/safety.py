@@ -2650,60 +2650,38 @@ def site_bound_identity(config, data, nginx_root, directory=SITE_ROOT, *, mode=N
 
 
 class UpdateProgress:
-    """Presentation only. Deadlines, samples and transaction authority stay in Engine."""
+    """One line per actual update stage, independent of readiness deadlines."""
     def __init__(self, stream=None, language=None):
         self.stream = stream or sys.stdout
         self.language = (language if language in ('en','ru') else presentation_language()) if self.stream.isatty() else 'en'
         self.enabled = self.stream.isatty() and os.environ.get('TERM','') not in ('','dumb','unknown')
         self.color = presentation_color(self.stream)
-        self.stage = None; self.line = False; self.failed = False
+        self.stage = None; self.failed = False
 
-    def end_line(self):
-        if self.line: print(file=self.stream,flush=True); self.line = False
-
-    def event(self, stage, legacy):
-        if not self.enabled and self.language != 'ru': print(legacy,file=self.stream,flush=True); return
-        if self.stage == stage: return
-        self.end_line(); self.stage = stage
-        labels = {1:'Verifying release',2:'Compatibility check',3:'Preparing safe update',
-                  4:'Stability check',5:'Restart verification'}
+    def event(self, stage, diagnostic):
+        self.stage = stage
+        if not self.enabled and self.language != 'ru':
+            print(diagnostic,file=self.stream,flush=True); return
+        labels = {1:'Verifying release',2:'Preparing and testing the candidate',
+                  3:'Stopping Telemt and verifying saved data',4:'Starting and testing the new version',
+                  5:'Restarting and verifying WEB and saved data'}
         if self.language == 'ru':
-            labels = {1:'Проверка релиза',2:'Проверка совместимости',3:'Подготовка безопасного обновления',
-                      4:'Проверка стабильности',5:'Проверка после перезапуска'}
+            labels = {1:'Проверка релиза',2:'Подготовка и проверка совместимости',
+                      3:'Остановка Telemt и проверка сохранённых данных',4:'Запуск и проверка новой версии',
+                      5:'Контрольный перезапуск и проверка WEB и данных'}
         cyan,reset = ('\033[1;36m','\033[0m') if self.color else ('','')
         print(f'{cyan}[{stage}/5] {labels[stage]}…{reset}',file=self.stream,flush=True)
 
-    def wait(self, deadline, start, total):
-        if not self.enabled:
-            remaining = deadline-time.monotonic()
-            if remaining > 0: time.sleep(remaining)
-            return
-        while True:
-            now = time.monotonic(); elapsed = min(total,max(0,int(now-start)))
-            filled = min(10,int(elapsed*10/max(1,total))); bar = '█'*filled+'░'*(10-filled)
-            green,reset = ('\033[32m','\033[0m') if self.color else ('','')
-            waiting = 'с — Подождите…' if self.language == 'ru' else 's — Please wait…'
-            print(f'\r[{self.stage}/5] {green}[{bar}]{reset} {elapsed:3d} / {total} {waiting}',
-                  end='',file=self.stream,flush=True); self.line = True
-            if now >= deadline: break
-            time.sleep(min(1,deadline-now))
-
-    def sample(self, sample):
-        if not self.enabled:
-            message = (f'Проверка на {sample} с: процесс, cgroup, маршрут и текущий журнал исправны' if self.language == 'ru'
-                       else f'Acceptance sample {sample}s: process, cgroup, path and current journal OK')
-            print(message,file=self.stream,flush=True)
-
     def finish(self, message, failed=False, russian=None):
-        self.end_line()
         self.failed = self.failed or failed
-        if self.enabled or self.language == 'ru':
+        if not self.enabled and self.language=='en':
+            print(message,file=self.stream,flush=True)
+        else:
             text = russian if self.language == 'ru' and russian is not None else message
             color,reset = (('\033[1;31m' if failed else '\033[1;32m'),'\033[0m') if self.color else ('','')
             print(color+('✗ ' if failed else '✓ ')+text+reset,file=self.stream,flush=True)
 
     def log(self, message, russian=None, stream=None):
-        self.end_line()
         print(russian if self.language == 'ru' and russian is not None else message,
               file=stream or self.stream,flush=True)
 
@@ -3602,6 +3580,10 @@ def update_run(argv, timeout=30, maximum=UPDATE_CHUNK, input_data=None, accepted
             if channel and not channel.closed: channel.close()
 
 
+class UpdateNotReady(SafetyRefusal):
+    """Only service activation and a missing listener can still settle."""
+
+
 class UpdateSystemd:
     def __init__(self, layout): self.layout=layout
 
@@ -3621,9 +3603,8 @@ class UpdateSystemd:
         except (ValueError, subprocess.SubprocessError):
             require(candidate, 'old Telemt did not stop gracefully')
             update_run(['systemctl','kill','--kill-whom=all','--signal=SIGKILL','telemt.service'])
-        self.quiet()
+        value=self.quiet()
         if not candidate:
-            value=self.show()
             require(value['ExecMainStatus']=='0' and value['Result']=='success',
                     'Telemt graceful shutdown failed')
 
@@ -3642,6 +3623,7 @@ class UpdateSystemd:
             cgroup=Path('/sys/fs/cgroup') / value['ControlGroup'].lstrip('/')
             require(not cgroup.exists() or not (cgroup/'cgroup.procs').read_text().strip(), 'Telemt cgroup not empty')
         self.firewall(clean=True)
+        return value
 
     def firewall(self, clean=False):
         raw=b'\n'.join(update_run(command,maximum=8*UPDATE_CHUNK) for command in
@@ -3658,16 +3640,29 @@ class UpdateSystemd:
         update_run([binary,'--version'],maximum=4096)
         update_run([binary,'-L'],timeout=10,maximum=8*UPDATE_CHUNK)
 
-    def start(self): update_run(['systemctl','start','telemt.service'],timeout=100)
+    def start(self):
+        # A recent Install/Repair can exhaust StartLimitBurst during the
+        # switch. An unloaded unit has no counters to reset. The gated start
+        # is always attempted exactly once, never retried on failure.
+        update_run(['systemctl','reset-failed','telemt.service'],accepted=(0,1))
+        update_run(['systemctl','start','telemt.service'],timeout=100)
     def reload(self): update_run(['systemctl','daemon-reload'])
     def ensure_recovery(self): update_run(['systemctl','start','telemt-web-manager-recovery.service'],timeout=600)
 
     def identity(self, receipt):
         value=self.show()
+        if value['ActiveState']=='activating' and value['NRestarts']=='0':
+            raise UpdateNotReady('Telemt is activating')
         require(value['ActiveState']=='active' and value['SubState']=='running'
                 and value['MainPID'].isdigit() and int(value['MainPID'])>0
                 and re.fullmatch('[0-9a-f]{32}',value['InvocationID']))
         pid=int(value['MainPID']); start=update_starttime(pid)
+        listeners=update_run(['ss','-H','-ltnp']).decode().splitlines()
+        owned=[line for line in listeners if 'pid='+str(pid)+',' in line]
+        port=[line for line in listeners if ':18080 ' in line]
+        if not owned and not port and value['NRestarts']=='0':
+            raise UpdateNotReady('Telemt listener not bound')
+        require(len(owned)==1 and port==owned and '127.0.0.1:18080 ' in owned[0], 'PID listener contract differs')
         require(update_hash(self.layout.binary)==receipt['binary'])
         executable=Path('/proc',str(pid),'exe')
         require(os.readlink(executable)==str(self.layout.binary), 'running executable pathname mismatch')
@@ -3687,10 +3682,7 @@ class UpdateSystemd:
         require(re.search(r'^CapEff:\s+0000000000001000$',status,re.M), 'CAP_NET_ADMIN contract differs')
         groups=re.search(r'^Groups:\s*(.*)$',status,re.M)
         require(groups and all(number==gid for number in groups[1].split()), 'unexpected supplementary group')
-        listeners=update_run(['ss','-H','-ltnp']).decode().splitlines()
-        owned=[line for line in listeners if 'pid='+str(pid)+',' in line]
-        require(len(owned)==1 and '127.0.0.1:18080 ' in owned[0], 'PID listener contract differs')
-        require(update_starttime(pid)==start and self.show()['MainPID']==str(pid))
+        require(update_starttime(pid)==start and self.show()==value, 'Telemt process changed during identity check')
         cgroup=Path('/sys/fs/cgroup') / value['ControlGroup'].lstrip('/')
         require(value['ControlGroup'].startswith('/') and cgroup.is_dir())
         events=dict(line.split() for line in (cgroup/'memory.events').read_text().splitlines())
@@ -3713,12 +3705,17 @@ class UpdateSystemd:
         safe_path(manager)
         require(update_read(manager,UPDATE_CHUNK,(0o755,)).startswith((b'#!/usr/bin/env bash\n# Telegram Web Proxy Manager.', b'#!/usr/bin/env bash\n# Telemt WEB Manager.')))
         config=read_config(self.layout.config)
-        host=domain(config['web']['vhosts'][0]['host'])
-        upstream=config['upstreams'][0]
-        socks=upstream['address'] if upstream['type']=='socks5' else ''
+        host,socks,_=managed_web_contract(config,str(self.layout.data))
+        decoy=config['web']['vhosts'][0]['decoy']
+        port=str(decoy_origin_port(decoy)) if decoy['mode']=='http_upstream' else ''
+        parser=Nginx(self.layout.path('/etc/nginx'))
+        mode=nginx_mode(parser,parser.read(parser.root/'nginx.conf'))
         with tempfile.TemporaryDirectory(prefix='twm-path-health-') as temporary:
-            update_run(['bash','-c','source "$1"; TMP=$2; DOMAIN=$3; SOCKS=$4; NGINX_MODE=$(helper nginx-mode "$NGINX_ROOT"); path_health',
-                        'twm-path-health',str(manager),temporary,host,socks],timeout=120)
+            try:
+                update_run(['bash','-c','source "$1"; TMP=$2; DOMAIN=$3; SOCKS=$4; NGINX_MODE=$6; route_health "$5"',
+                            'twm-path-health',str(manager),temporary,host,socks,port,mode],timeout=120)
+            except UpdateCommandFailed:
+                raise SafetyRefusal('Telemt route health check failed') from None
 
 
 def update_pending(layout=None):
@@ -3867,44 +3864,43 @@ class UpdateEngine:
                 'insufficient private rehearsal/evidence filesystem space/inodes')
         return index
 
-    def accept(self, receipt, first=150, second=None):
-        # No retries around a failed objective assertion. Readiness alone uses a
-        # deadline; all samples after readiness must pass immediately.
+    def verify_running(self, receipt, identity):
+        self.verify_immutable()
+        require(self.systemd.identity(receipt)==identity, 'Telemt identity/restart changed during acceptance')
+        self.systemd.journal(identity['invocation'])
+
+    def accept(self, receipt, *, full=True, recovery=False, running_old=None):
         deadline=time.monotonic()+90
-        while self.systemd.show()['ActiveState']=='activating' and time.monotonic()<deadline: time.sleep(.2)
         while True:
-            state=self.systemd.show()
-            require(state['ActiveState'] in ('active','activating') and state['NRestarts']=='0',
-                    'candidate failed/restarted before readiness')
-            try: identity=self.systemd.identity(receipt); break
-            except (ValueError,FileNotFoundError,ProcessLookupError):
+            try:
+                identity=self.systemd.identity(receipt)
+                break
+            except (UpdateNotReady,ProcessLookupError,FileNotFoundError) as error:
+                if isinstance(error,FileNotFoundError) and not str(error.filename).startswith('/proc/'): raise
                 require(time.monotonic()<deadline, 'Telemt identity/listener readiness deadline')
                 time.sleep(.2)
+        # A pre-stop refusal can leave the original, already healthy invocation
+        # running with a historical restart count. New starts must have none.
+        require(identity['restarts']=='0' or identity==running_old, 'Telemt restarted before readiness')
         self.systemd.path_health(); self.systemd.journal(identity['invocation'])
-        probe=UpdateWEBProbe(read_config(self.layout.config)); probe.run(full=True)
-        start=time.monotonic()
-        samples=(0,5,15,30,60,90,120,150) if first==150 else tuple(sorted({0,min(5,first),min(15,first),first}))
-        self.progress.event(4 if first == 150 else 5, "Candidate stability acceptance" if first == 150 else "Restarted candidate acceptance")
-        for sample in samples:
-            self.progress.wait(start+sample,start,first)
-            require(self.systemd.identity(receipt)==identity, 'Telemt identity/restart changed during acceptance')
-            self.systemd.path_health(); self.systemd.journal(identity['invocation'])
-            self.verify_immutable()
-            self.progress.sample(sample)
-        require(time.monotonic()-start>=first)
-        probe.run(full=False)
+        probe=UpdateWEBProbe(read_config(self.layout.config)); probe.run(full=full)
+        if recovery:
+            # Only the restored generation retains the 15-second observation.
+            start=time.monotonic()
+            for sample in (0,5,15):
+                remaining=start+sample-time.monotonic()
+                if remaining>0: time.sleep(remaining)
+                self.systemd.path_health()
+                self.verify_running(receipt,identity)
+            probe.run(full=False)
         self.systemd.firewall()
-        if second is not None:
-            self.journal.intent('STOP_CANDIDATE'); self.systemd.stop(); self.journal.result()
-            self.tree.inventory(self.layout.data)  # Stopped writer; validate all persisted DATA objects.
-            old_quota=self.layout.trees(self.journal.value['transaction_id'])/'old/state/telemt.limit.json'
-            new_quota=self.layout.data/'state/telemt.limit.json'
-            old=update_quota_read(old_quota,self.tree.uid) if os.path.lexists(old_quota) else None
-            update_quota_preserve(old,new_quota,self.tree.uid)
-            self.journal.intent('START_CANDIDATE'); update_permit(self.layout,self.journal,receipt)
-            self.systemd.start(); self.journal.result()
-            update_permit(self.layout,self.journal,receipt)
-            self.accept(receipt,first=second)
+        return identity
+
+    def start_candidate(self, receipt, *, restart=False):
+        self.journal.intent('START_CANDIDATE'); update_permit(self.layout,self.journal,receipt)
+        self.systemd.start(); self.journal.result('CANDIDATE_RUNNING')
+        if not restart: update_permit(self.layout,self.journal,receipt)
+        return self.accept(receipt,full=restart)
 
     def step(self, intent, operation, phase=None):
         self.journal.intent(intent); operation(); self.journal.result(phase)
@@ -4005,14 +4001,12 @@ class UpdateEngine:
         self.recover()
         self.ownership()
         old=self.local_receipt(allow_legacy=True)
-        self.systemd.identity(old); self.systemd.path_health()
+        running_old=self.systemd.identity(old); self.systemd.path_health()
         self.progress.event(1, 'Discovering official stable Telemt release.')
         latest=self.releases.latest(); frozen=self.releases.freeze(latest,update_architecture())
         comparison=version_compare(latest['version'],old['installed_version'])
-        self.progress.event(1, 'Verified official stable candidate: '+latest['version']+'; installed: '+old['installed_version'])
-        if self.progress.enabled or self.progress.language == 'ru':
-            self.progress.log('Updating Telemt '+old['installed_version']+' → '+latest['version'],
-                              'Обновление Telemt '+old['installed_version']+' → '+latest['version'])
+        self.progress.log('Installed Telemt: '+old['installed_version']+'; selected: '+latest['version'],
+                          'Установлена Telemt '+old['installed_version']+', выбрана '+latest['version'])
         require(comparison>=0, 'installed release is newer; automatic downgrade refused')
         if comparison==0:
             require(latest['version']==old['installed_version'], 'non-exact equal version requires manual review')
@@ -4033,24 +4027,23 @@ class UpdateEngine:
         update_private_directory(self.layout.backups); update_private_directory(backup)
         update_private_directory(self.layout.stash); update_private_directory(self.layout.trees(transaction))
         try:
-            self.releases.recheck(frozen,require_latest=False)
+            self.progress.event(2, 'Preparing and testing the isolated candidate before downtime.')
             self.budget(128*UPDATE_CHUNK)
             candidate=self.releases.download(frozen,backup)
             new=UpdateReceipt.create(candidate,transaction,uuid.uuid4().hex,frozen=frozen)
             self.journal.value['new']=dict(receipt=new,receipt_present=True); self.journal.publish()
             root=self.isolation.prepare(backup/'precheck',candidate)
-            self.progress.event(2, 'Running isolated candidate compatibility and WEB checks before downtime.')
             self.isolation.run(root,new['installed_version'])
-            self.releases.recheck(frozen,require_latest=False); self.verify_immutable()
+            root=self.isolation.prepare(backup/'rehearsal',candidate,rehearsal=True)
             self.budget(new['binary']['size'])
             update_copy_stream(self.layout.binary,backup/'old-binary',0o600)
             update_write_json(backup/'old-receipt.json',old)
             require(update_hash(backup/'old-binary')==old['binary'])
             self.journal.value['phase']='PREPARED'; self.journal.publish()
             self.releases.recheck(frozen); self.verify_immutable()
+            self.progress.event(3, 'Stopping Telemt, sealing DATA and testing a private copy across restart.')
             self.step('STOP_OLD',self.systemd.stop,'OLD_STOPPED')
-            self.progress.event(3, 'Old service stopped gracefully; sealing complete DATA.')
-            self.budget(new['binary']['size']); self.systemd.quiet()
+            self.budget(new['binary']['size'])
             index=self.tree.inventory(self.layout.data,durable=True)
             update_write_json(backup/'stopped-data-index.json',index)
             self.journal.value['snapshot']=dict(sha256=update_hash(backup/'stopped-data-index.json',64*UPDATE_CHUNK)['sha256'],
@@ -4058,39 +4051,46 @@ class UpdateEngine:
             self.journal.publish()
             trees=self.layout.trees(transaction)
             self.step('MOVE_OLD_DATA',lambda:self.rename(self.layout.data,trees/'old'),'SNAPSHOT_COMPLETE')
-            require(self.tree.inventory(trees/'old')==index)
-            root=self.isolation.prepare(backup/'rehearsal',candidate,trees/'old',index)
-            self.progress.event(3, 'Rehearsing stopped DATA on the isolated candidate, including restart/readback.')
+            # Each clone checks the entire sealed source before and after copying.
+            self.tree.clone(trees/'old',root/'var/lib/telemt',index)
             self.isolation.run(root,new['installed_version'],rehearsal=True)
-            require(self.tree.inventory(trees/'old')==index); self.verify_immutable()
+            self.verify_immutable()
             self.tree.clone(trees/'old',trees/'working',index)
             update_write_json(trees/'working'/'.telemt-web-manager-generation.json',dict(schema=1,generation_id=new['generation_id']))
             self.step('PUBLISH_WORKING_DATA',lambda:self.rename(trees/'working',self.layout.data))
             self.step('REPLACE_BINARY',lambda:self.publish_binary(candidate,new['binary']))
             self.step('REPLACE_RECEIPT',lambda:self.publish_receipt(new),'CANDIDATE_ACTIVATED')
-            self.journal.intent('START_CANDIDATE'); update_permit(self.layout,self.journal,new)
-            self.systemd.start(); self.journal.result('CANDIDATE_RUNNING'); update_permit(self.layout,self.journal,new)
-            self.progress.event(4, 'Candidate activated; beginning objective 150s acceptance and 45s restarted acceptance.')
-            self.accept(new,first=150,second=45)
-            self.releases.recheck(frozen,require_latest=False); self.verify_immutable()
-            require(self.tree.inventory(trees/'old')==index and update_generation(self.layout)==new)
+            self.progress.event(4, 'Starting and checking the new version and WEB session.')
+            first=self.start_candidate(new)
+            self.verify_running(new,first)
+            self.progress.event(5, 'Restarting Telemt and verifying saved data, routes and WEB downlink.')
+            self.step('STOP_CANDIDATE',self.systemd.stop)
+            self.tree.inventory(self.layout.data)
+            old_quota=trees/'old/state/telemt.limit.json'
+            quota=self.layout.data/'state/telemt.limit.json'
+            baseline=update_quota_read(old_quota,self.tree.uid) if os.path.lexists(old_quota) else None
+            saved=update_quota_preserve(baseline,quota,self.tree.uid)
+            restarted=self.start_candidate(new,restart=True)
+            self.releases.recheck(frozen,require_latest=False)
+            require(self.tree.inventory(trees/'old')==index, 'sealed generation changed')
+            self.systemd.path_health()
             self.journal.value['phase']='COMMITTING'; self.journal.publish()
-            self.step('COMMIT',lambda:require(update_generation(self.layout)==new),'COMMITTED')
+            self.journal.intent('COMMIT')
+            require(update_generation(self.layout)==new, 'candidate generation changed')
+            update_quota_preserve(saved,quota,self.tree.uid)
+            self.verify_running(new,restarted)
+            self.journal.result('COMMITTED')
             update_clear_permit(self.layout)
             self.finish_committed()
-            if self.progress.enabled or self.progress.language == 'ru':
-                self.progress.finish('Telemt updated successfully: '+old['installed_version']+' → '+new['installed_version'],
-                                     russian='Telemt успешно обновлён: '+old['installed_version']+' → '+new['installed_version'])
-            else: print('Updated to '+new['installed_version']+'. TOML and deployment controls preserved byte-for-byte.')
+            self.progress.finish('Telemt updated successfully: '+old['installed_version']+' → '+new['installed_version'],
+                                 russian='Telemt успешно обновлён: '+old['installed_version']+' → '+new['installed_version'])
         except BaseException:
-            message = ('Update committed; housekeeping requires manual review.' if self.journal.value['phase']=='COMMITTED'
-                       else 'Update failed at '+str(self.progress.stage)+'/5; validating rollback.')
-            self.progress.finish(message,failed=True,
-                russian=('Обновление завершено; очистка сохранённых данных требует ручной проверки.' if self.journal.value['phase']=='COMMITTED'
-                         else 'Ошибка обновления на этапе '+str(self.progress.stage)+'/5; проверяем восстановление прежней версии.'))
-            if self.journal.value['phase']!='COMMITTED':
+            # result() changes the in-memory phase before publishing it.
+            if self.journal.read()['phase']!='COMMITTED':
+                self.progress.finish(f'Update failed at stage {self.progress.stage}/5. Checking rollback.',failed=True,
+                                     russian=f'Ошибка на этапе {self.progress.stage}/5. Проверяем восстановление прежней версии.')
                 self.journal.value['error']='validation-failed'; self.journal.publish()
-                self.recover(force=True)
+                self.recover(force=True,running_old=running_old)
                 raise
             self.journal.value['error']='cleanup-failed'; self.journal.publish()
             self.progress.log('Update committed successfully. Retained generation cleanup requires manual review; new version remains active.',
@@ -4183,7 +4183,7 @@ class UpdateEngine:
             require(self.marker(self.layout.data) in [r['generation_id'] for r in receipts],
                     'unknown DATA at interrupted transition')
 
-    def recover(self, force=False, boot=False):
+    def recover(self, force=False, boot=False, running_old=None):
         if not self.layout.journal.exists():
             if boot: raise ValueError('boot recovery journal missing')
             self.clean_readonly()
@@ -4231,7 +4231,7 @@ class UpdateEngine:
             if not value['snapshot']:
                 require(update_generation(self.layout)==old)
             if value['snapshot'] and not value['restored']:
-                self.systemd.stop(candidate=True); self.systemd.quiet()
+                self.systemd.stop(candidate=True)
                 index=self.snapshot_index(); trees=self.layout.trees(transaction)
                 original=trees/'old'
                 if original.exists():
@@ -4253,7 +4253,7 @@ class UpdateEngine:
             update_permit(self.layout,self.journal,old)
             if boot: update_notify_ready()
             if self.systemd.show()['ActiveState']!='active': self.step('START_OLD',self.systemd.start)
-            self.accept(old,first=15)
+            self.accept(old,recovery=True,running_old=running_old if not value['snapshot'] else None)
             self.journal.value['phase']='ROLLBACK_COMPLETE'; self.journal.value['intent']=None; self.journal.publish()
             self.finish_rollback()
             self.progress.log('Rollback complete: old binary, full DATA, receipt and objective health restored.',
@@ -4349,7 +4349,7 @@ class UpdateEngine:
         self.verify_immutable()
         if boot: update_notify_ready()
         if self.systemd.show()['ActiveState']!='active': self.systemd.start()
-        self.accept(old,first=15)
+        self.accept(old,recovery=True)
         self.journal.value['phase']='ROLLBACK_COMPLETE'; self.journal.value['intent']=None; self.journal.publish()
         evidence=self.layout.backup(self.journal.value['transaction_id'])
         update_private_directory(self.layout.backups); update_private_directory(evidence)
@@ -4469,11 +4469,11 @@ def update_command(command, args):
                 with update_exclusive_lock(layout): engine.update()
             except BaseException:
                 if not engine.progress.failed:
-                    engine.progress.finish('Update failed at stage '+str(engine.progress.stage)+'/5; no success reported.',failed=True,
-                                           russian=('Ошибка обновления до проверки релиза; успешное завершение не подтверждено.' if engine.progress.stage is None
-                                                    else 'Ошибка обновления на этапе '+str(engine.progress.stage)+'/5; успешное завершение не подтверждено.'))
+                    stage=engine.progress.stage
+                    engine.progress.finish(f'Update failed at stage {stage}/5.' if stage else 'Update failed before release discovery.',
+                                           failed=True, russian=(f'Ошибка обновления на этапе {stage}/5.' if stage
+                                                                 else 'Ошибка обновления до проверки релиза.'))
                 raise
-            finally: engine.progress.end_line()
         else:
             boot=bool(args)
             if boot and layout.journal.exists():
@@ -4639,6 +4639,7 @@ def update_quota_preserve(old, path, uid):
         require(user in new['users'] and new['users'][user]['used_bytes']>=value['used_bytes']
                 and new['users'][user]['last_reset_epoch_secs']==value['last_reset_epoch_secs'],
                 'candidate reset or lost persisted quota state')
+    return new
 
 
 @contextmanager
@@ -4696,7 +4697,7 @@ class UpdateIsolation:
     """Trusted private root + mount/net/PID namespace + resource cgroup."""
     def __init__(self, layout, tree): self.layout=layout; self.tree=tree
 
-    def prepare(self, directory, binary, source=None, index=None):
+    def prepare(self, directory, binary, *, rehearsal=False):
         root=Path(directory)
         require(not os.path.lexists(root)); root.mkdir(0o700)
         for relative in ('usr','usr/bin','usr/sbin','usr/local','usr/local/bin','etc','etc/telemt',
@@ -4706,9 +4707,10 @@ class UpdateIsolation:
         update_copy_stream(binary,root/'usr/local/bin/telemt',0o755)
         update_copy_stream(self.layout.config,root/'etc/telemt/telemt.toml',0o640)
         os.chown(root/'etc/telemt/telemt.toml',0,self.tree.gid)
-        http_origin = read_config(self.layout.config)['web']['vhosts'][0]['decoy']['mode'] == 'http_upstream'
-        if source: self.tree.clone(source,root/'var/lib/telemt',index)
-        else:
+        http_origin = read_config(root/'etc/telemt/telemt.toml')['web']['vhosts'][0]['decoy']['mode'] == 'http_upstream'
+        # Both roots are staged while Telemt serves. Only the rehearsal DATA
+        # must wait for the sealed, stopped generation.
+        if not rehearsal:
             for relative in ('var/lib/telemt','var/lib/telemt/state','var/lib/telemt/public'):
                 (root/relative).mkdir(mode=0o750)
                 (root/relative).chmod(0o750)
@@ -4729,12 +4731,15 @@ class UpdateIsolation:
         tools={name:Path(shutil.which(name) or '') for name in
                ('setpriv','conntrack','nft','iptables','ip6tables','iptables-save','ip6tables-save')
                + (('nginx',) if http_origin else ())}
-        libraries=set()
+        executables=set()
         for name,path in tools.items():
             require(path.is_absolute(), 'isolation tooling unavailable')
             real=path.resolve(strict=True); safe_path(real)
             destination=root/('usr/bin/setpriv' if name=='setpriv' else 'usr/sbin/'+name)
             update_copy_stream(real,destination,0o755)
+            executables.add(real)  # iptables frontends often share one binary.
+        libraries=set()
+        for real in sorted(executables):
             raw=update_run(['ldd',str(real)],maximum=65536).decode()
             libraries.update(re.findall(r'(/[^\s()]+)',raw))
         arch='x86_64-linux-gnu' if update_architecture()=='x86_64' else 'aarch64-linux-gnu'
@@ -4858,19 +4863,20 @@ def update_isolated_run(root, expected_version, mode):
     actual=update_run(command+['--version'],timeout=10,maximum=4096).decode().strip()
     require(actual in ('Telemt '+expected_version,'telemt '+expected_version), 'isolated candidate version mismatch')
     print('Isolated official binary version: '+expected_version,flush=True)
-    checkpoint('parser')
-    update_run(command+['healthcheck','/etc/telemt/telemt.toml'],timeout=60)
-    probe=root/'etc/telemt/unknown.toml'
-    update_write(probe,b'__telemt_web_manager_unknown_contract = true\n'+update_read(config,UPDATE_CHUNK,(0o640,)),0o640)
-    os.chown(probe,0,identity['gid'])
-    negative=command+['healthcheck','/etc/telemt/unknown.toml']
-    checkpoint('unknown-key')
-    rejected=False
-    try: update_run(negative,timeout=60)
-    except UpdateCommandFailed as error: rejected=error.code==1
-    require(rejected and update_hash(config)==before, 'candidate parsing/config preservation failed')
-    if mode=='parseonly':
-        print('Isolated installed version and strict immutable TOML parser: OK'); return
+    if mode!='rehearsal':
+        checkpoint('parser')
+        update_run(command+['healthcheck','/etc/telemt/telemt.toml'],timeout=60)
+        probe=root/'etc/telemt/unknown.toml'
+        update_write(probe,b'__telemt_web_manager_unknown_contract = true\n'+update_read(config,UPDATE_CHUNK,(0o640,)),0o640)
+        os.chown(probe,0,identity['gid'])
+        negative=command+['healthcheck','/etc/telemt/unknown.toml']
+        checkpoint('unknown-key')
+        rejected=False
+        try: update_run(negative,timeout=60)
+        except UpdateCommandFailed as error: rejected=error.code==1
+        require(rejected and update_hash(config)==before, 'candidate parsing/config preservation failed')
+        if mode=='parseonly':
+            print('Isolated installed version and strict immutable TOML parser: OK'); return
     checkpoint('quota-baseline')
     quota_path=root/'var/lib/telemt/state/telemt.limit.json'
     old_quota=update_quota_read(quota_path,identity['uid']) if os.path.lexists(quota_path) else None
@@ -4887,15 +4893,16 @@ def update_isolated_run(root, expected_version, mode):
                     raw.extend(block); require(len(raw)<=16*UPDATE_CHUNK, 'private candidate log flood')
             try:
                 checkpoint('readiness')
+                web=UpdateWEBProbe(settings,checkpoint=checkpoint)
                 deadline=time.monotonic()+45
                 while time.monotonic()<deadline:
                     drain(); require(process.poll() is None, 'private candidate exited')
                     try:
-                        status,_,body=UpdateWEBProbe(settings).request('GET','/')
-                        if status==200: break
-                    except OSError: pass
-                    time.sleep(.1)
+                        status,_,body=web.request('GET','/')
+                        break
+                    except ConnectionRefusedError: time.sleep(.1)
                 else: raise ValueError('private candidate readiness timeout')
+                require(status==200, 'private index response status differs')
                 require(update_hash(root/(str(SITE_ROOT).lstrip('/')+'/index.html' if settings['web']['vhosts'][0]['decoy']['mode']=='http_upstream' else 'var/lib/telemt/public/index.html'),256*1024)==
                         dict(size=len(body),sha256=hashlib.sha256(body).hexdigest()), 'private index response differs')
                 checkpoint('listener')
@@ -4905,10 +4912,8 @@ def update_isolated_run(root, expected_version, mode):
                 checkpoint('capability')
                 require(re.search(r'^CapEff:\s+0000000000001000$',Path('/proc',str(process.pid),'status').read_text(),re.M))
                 checkpoint('WEB')
-                UpdateWEBProbe(settings,checkpoint=checkpoint).run(full=True); drain()
-                start=time.monotonic()
-                while time.monotonic()-start<10:
-                    drain(); require(process.poll() is None); time.sleep(.2)
+                web.run(full=mode=='precheck'); drain()
+                require(process.poll() is None, 'private candidate exited')
             finally:
                 if sys.exc_info()[0] is None: checkpoint('shutdown')
                 if process.poll() is None: process.send_signal(signal.SIGTERM)
@@ -4925,7 +4930,7 @@ def update_isolated_run(root, expected_version, mode):
             update_quota_preserve(old_quota,quota_path,identity['uid'])
     require(update_hash(config)==before)
     checkpoint('complete')
-    print('Isolated exact version, strict parser, WEB/replay/bounded poll/Pong/close, quota and shutdown: OK')
+    print('Isolated '+mode+' version, WEB, quota and shutdown: OK')
 
 
 def main():

@@ -85,10 +85,9 @@ class Controller:
 
 class Isolation:
     def __init__(self,engine,behavior='compatible'): self.engine=engine; self.behavior=behavior; self.calls=[]
-    def prepare(self,path,binary,source=None,index=None):
-        path.mkdir(0o700)
-        if source: self.engine.tree.clone(source,path/'data',index)
-        else: (path/'data').mkdir(0o700)
+    def prepare(self,path,binary,*,rehearsal=False):
+        assert self.engine.systemd.show()['ActiveState']=='active'
+        (path/'var/lib').mkdir(mode=0o700,parents=True)
         return path
     def run(self,path,version,rehearsal=False,parse_only=False):
         self.calls.append((version,rehearsal))
@@ -96,7 +95,7 @@ class Isolation:
             raise ValueError('fixture candidate contract rejected')
         if self.behavior=='mutate':
             self.engine.layout.config.write_bytes(b'concurrent manual config edit')
-        if rehearsal: (path/'data/state/quota').write_bytes(b'rehearsal must never publish this')
+        if rehearsal: (path/'var/lib/telemt/state/quota').write_bytes(b'rehearsal must never publish this')
     def quiet(self,backup): pass
 
 
@@ -107,13 +106,10 @@ class Engine(s.UpdateEngine):
         return dict(config=s.update_hash(self.layout.config)['sha256'],**{
                 name:s.update_hash(self.layout.path('/etc/'+name))['sha256']
                 for name in ('config-identity','nginx-identity','certificate-identity','unit-identity','link-identity')})
-    def accept(self,receipt,first=150,second=None):
-        self.systemd.identity(receipt); self.verify_immutable(); assert s.update_generation(self.layout)==receipt
-        if second is not None:
-            self.step('STOP_CANDIDATE',lambda:self.systemd.stop(candidate=True))
-            self.journal.intent('START_CANDIDATE'); s.update_permit(self.layout,self.journal,receipt)
-            self.systemd.start(); self.journal.result(); s.update_permit(self.layout,self.journal,receipt)
-            self.accept(receipt,first=second)
+    def accept(self,receipt,**kwargs):
+        self.verify_immutable()
+        assert s.update_generation(self.layout)==receipt
+        return self.systemd.identity(receipt)
 
 
 class Fixture:
@@ -272,7 +268,7 @@ class Transactions(unittest.TestCase):
 
     def test_origin_site_survives_mocked_update_activation_and_rollback(self):
         # Real immutable/site/backup/state validation, simulated releases,
-        # candidate execution, service transport and acceptance timers.
+        # candidate execution, service transport and WEB probes.
         for includes,direct,server_http2 in ((False,False,False),(True,False,False),(False,True,False),(False,True,True)):
             for rollback in (False,True):
                 with self.subTest(includes=includes,direct=direct,server_http2=server_http2,rollback=rollback):
@@ -471,7 +467,7 @@ class Transactions(unittest.TestCase):
             if phase=='CANDIDATE_RUNNING': self.assertFalse(require_latest)
             original(record,require_latest)
         f.engine.releases.recheck=check; f.engine.update()
-        self.assertEqual([latest for _,latest in checks],[False,False,True,False])
+        self.assertEqual(checks,[('PREPARED',True),('CANDIDATE_RUNNING',False)])
 
     def test_data_durability_faults_precede_snapshot_and_candidate_activation(self):
         for kind in ('file','directory','interrupt'):
@@ -610,7 +606,7 @@ class Transactions(unittest.TestCase):
         self.assertTrue(any(f.layout.stash.iterdir()),'retained root-owned LKG must remain')
 
     def test_actual_identity_predicates_reject_uid_capability_listener_image_and_oom_changes(self):
-        for defect in (None,'uid','gid','capability','groups','listener','oom','oom-kill','image','pid-race'):
+        for defect in (None,'uid','gid','capability','groups','listener','extra-port','oom','oom-kill','image','pid-race'):
             with self.subTest(defect=defect):
                 f=self.fixture(); proc=f.root/'proc/100'; proc.mkdir(parents=True)
                 (proc/'exe').symlink_to(f.layout.binary if defect!='image' else f.layout.config)
@@ -630,74 +626,131 @@ class Transactions(unittest.TestCase):
                 lookup=iter(('1','2' if defect=='pid-race' else '1'))
                 listener=b'LISTEN 0 128 127.0.0.1:18080 0.0.0.0:* users:(("telemt",pid=100,fd=4))\n'
                 if defect=='listener': listener=listener.replace(b'pid=100,',b'pid=101,')
+                if defect=='extra-port': listener+=listener.replace(b'127.0.0.1',b'127.0.0.2').replace(b'pid=100,',b'pid=101,')
                 with patch.object(s,'Path',side_effect=path),patch.object(s,'update_starttime',side_effect=lambda pid:next(lookup)),patch.object(s,'update_run',return_value=listener):
                     if defect:
                         with self.assertRaises(ValueError): controller.identity(f.old)
                     else: self.assertEqual(controller.identity(f.old)['pid'],100)
 
-    def test_late_acceptance_failure_rolls_back_full_generation_without_objective_retry(self):
+    def live_acceptance(self, f):
+        # Use the actual candidate path. Recovery timing has its own test.
+        original=f.engine.accept
+        f.engine.accept=lambda receipt,**kw: (original(receipt,**kw) if receipt==f.old else
+                                              s.UpdateEngine.accept(f.engine,receipt,**kw))
         config=dict(web=dict(vhosts=[dict(host='proxy.example.com')]),access=dict(users={'web-user':'1'*32}))
-        for defect in ('death','restarts','path','journal','WEB','restart-window'):
-            with self.subTest(defect=defect):
-                f=self.fixture(); clock=[0.0]; identity=f.controller.identity; calls=[0]; new_starts=[0]
-                start=f.controller.start
-                def start_count():
-                    start()
-                    if s.UpdateReceipt.read(f.layout.receipt)!=f.old: new_starts[0]+=1
-                f.controller.start=start_count
-                def fail(kind):
-                    if kind==defect and s.UpdateReceipt.read(f.layout.receipt)!=f.old and clock[0]>=15:
-                        calls[0]+=1; raise ValueError('objective acceptance failure')
-                def lookup(receipt):
-                    fail('death'); result=identity(receipt)
-                    if receipt!=f.old and clock[0]>=15 and defect=='restarts':
-                        calls[0]+=1; result['restarts']='1'
-                    if receipt!=f.old and new_starts[0]>=2 and clock[0]>=165 and defect=='restart-window':
-                        calls[0]+=1; raise ValueError('restarted candidate unhealthy')
-                    return result
-                f.controller.identity=lookup; f.controller.path_health=lambda:fail('path'); f.controller.journal=lambda invocation:fail('journal')
-                original=f.engine.accept
-                f.engine.accept=lambda receipt,**kwargs: original(receipt,**kwargs) if receipt==f.old else s.UpdateEngine.accept(f.engine,receipt,**kwargs)
-                with patch.object(s,'read_config',return_value=config),patch.object(s.UpdateWEBProbe,'run',side_effect=lambda **kwargs:fail('WEB')),patch.object(s.time,'monotonic',side_effect=lambda:clock[0]),patch.object(s.time,'sleep',side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
-                    with self.assertRaises(ValueError): f.engine.update()
-                f.assert_old(); self.assertEqual(calls[0],1,'a failed objective assertion must not be retried')
+        self.enterContext(patch.object(s,'read_config',return_value=config))
 
-    def test_acceptance_web_probes_only_at_readiness_and_interval_end(self):
-        f=self.fixture(); clock=[0.0]; calls=[]; paths=[]; journals=[]; controls=[]
-        original=f.engine.accept; verify=f.engine.verify_immutable
-        f.engine.accept=lambda receipt,**kwargs: original(receipt,**kwargs) if receipt==f.old else s.UpdateEngine.accept(f.engine,receipt,**kwargs)
-        f.controller.path_health=lambda:paths.append(clock[0])
-        f.controller.journal=lambda invocation:journals.append(clock[0])
-        def immutable(): controls.append(clock[0]); verify()
-        f.engine.verify_immutable=immutable
-        with patch.object(s,'read_config',return_value=dict(web=dict(vhosts=[dict(host='proxy.example.com')]),access=dict(users={'web-user':'1'*32}))),patch.object(s.UpdateWEBProbe,'run',side_effect=lambda full:calls.append((clock[0],full))),patch.object(s.time,'monotonic',side_effect=lambda:clock[0]),patch.object(s.time,'sleep',side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
+    def test_acceptance_failures_restore_full_generation_without_objective_retry(self):
+        for defect in ('capability','short-WEB','path','journal','death','restarts','full-WEB',
+                       'restart-window','late-path','late-journal','late-process'):
+            with self.subTest(defect=defect):
+                f=self.fixture(); self.live_acceptance(f)
+                identity=f.controller.identity; failures=[]; probes=[]; clock=[0.0]
+                starts=self.enterContext(patch.object(f.controller,'start',wraps=f.controller.start))
+                def fail(kind):
+                    if defect==kind and not failures:
+                        failures.append(kind); raise s.SafetyRefusal('objective acceptance failure')
+                def lookup(receipt):
+                    result=identity(receipt)
+                    if receipt==f.old: return result
+                    if not probes: fail('capability')
+                    if probes==[False]:
+                        fail('death')
+                        if defect=='restarts':
+                            failures.append(defect); result['restarts']='1'
+                    if f.engine.journal.value['intent']=='COMMIT' and defect=='late-process':
+                        failures.append(defect); result['invocation']='b'*32
+                    return result
+                def probe(full):
+                    probes.append(full); fail('full-WEB' if full else 'short-WEB')
+                def path():
+                    if f.engine.journal.value['phase']=='CANDIDATE_RUNNING':
+                        fail('late-path' if True in probes else 'path')
+                def journal(invocation):
+                    if f.engine.journal.value['intent']=='COMMIT': fail('late-journal')
+                    elif starts.call_count==2 and probes==[False]: fail('restart-window')
+                    else: fail('journal')
+                f.controller.identity=lookup; f.controller.path_health=path; f.controller.journal=journal
+                with patch.object(s.UpdateWEBProbe,'run',side_effect=probe), \
+                     patch.object(s.time,'monotonic',side_effect=lambda:clock[0]), \
+                     patch.object(s.time,'sleep',side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
+                    with self.assertRaises(ValueError): f.engine.update()
+                self.assertEqual(failures,[defect]); f.assert_old()
+                if defect=='restart-window': self.assertEqual(starts.call_count,3)
+
+    def test_recent_starts_do_not_exhaust_the_restart_and_rollback_budget(self):
+        unit=subprocess.check_output(['bash','-c','source "$1"; generate_unit','test',str(ROOT/'telemt-web-manager.sh')])
+        burst=int(unit.split(b'StartLimitBurst=')[1].splitlines()[0])
+        f=self.fixture(); self.live_acceptance(f)
+        # A recent Install and Repair can leave one available start.
+        used=burst-1; starts=[]; start=f.controller.start
+        def command(args,**kwargs):
+            nonlocal used
+            if args==['systemctl','reset-failed','telemt.service']: used=0
+            if args==['systemctl','start','telemt.service']:
+                used+=1
+                if used>burst: raise s.UpdateCommandFailed(1)
+                start(); starts.append(s.UpdateReceipt.read(f.layout.receipt)['installed_version'])
+            return b'enabled' if args[:2]==['systemctl','is-enabled'] else b''
+        f.controller.start=s.UpdateSystemd(f.layout).start
+        def failed_downlink(full):
+            if full: raise ValueError('WEB downlink failed')
+        with patch.object(s,'update_run',side_effect=command),patch.object(s.UpdateWEBProbe,'run',side_effect=failed_downlink):
+            with self.assertRaisesRegex(ValueError,'WEB downlink failed'): f.engine.update()
+        self.assertEqual(starts,['3.5.13','3.5.13','3.5.12'])
+        f.assert_old()
+
+    def test_ready_candidate_needs_short_then_full_web_without_dwell(self):
+        f=self.fixture(); self.live_acceptance(f); clock=[0.0]; calls=[]
+        with patch.object(s.UpdateWEBProbe,'run',side_effect=lambda full:calls.append(full)), \
+             patch.object(s.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(s.time,'sleep',side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
             f.engine.update()
-        self.assertEqual(calls,[(0.0,True),(150.0,False),(150.0,True),(195.0,False)])
-        for sample in (0,5,15,30,60,90,120,150,155,165,195):
-            self.assertIn(sample,paths); self.assertIn(sample,journals); self.assertIn(sample,controls)
+        self.assertEqual(calls,[False,True])
+        self.assertEqual(clock[0],0)
         self.assertEqual(s.UpdateJournal(f.layout).read()['phase'],'COMMITTED')
+
+    def test_slow_readiness_then_separate_recovery_observation(self):
+        f=self.fixture(); f.engine.journal.read()
+        f.engine.journal.value['immutable']=f.controls; f.engine.journal.publish()
+        config=dict(web=dict(vhosts=[dict(host='proxy.example.com')]),access=dict(users={'web-user':'1'*32}))
+        identity=f.controller.identity; clock=[0.0]; probes=[]; samples=[]
+        def slow(receipt):
+            if clock[0]<80: raise s.UpdateNotReady('listener starting')
+            return identity(receipt)
+        f.controller.identity=slow
+        f.controller.journal=lambda invocation:samples.append(clock[0])
+        with patch.object(s,'read_config',return_value=config), \
+             patch.object(s.UpdateWEBProbe,'run',side_effect=lambda full:probes.append((clock[0],full))), \
+             patch.object(s.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(s.time,'sleep',side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
+            s.UpdateEngine.accept(f.engine,f.old,recovery=True)
+        ready=probes[0][0]
+        self.assertTrue(80<=ready<81)
+        self.assertEqual(probes,[(ready,True),(ready+15,False)])
+        self.assertEqual(samples,[ready,ready,ready+5,ready+15])
 
     def test_real_quota_semantics_at_post_activation_restart_and_full_rollback(self):
         user=dict(used_bytes=8192,last_reset_epoch_secs=1700000000)
-        for case in ('empty','canonicalized','decrease','missing-user','reset-change'):
+        for case in ('empty','canonicalized','decrease','missing-user','reset-change','restart-loss'):
             with self.subTest(case=case):
-                f=self.fixture(); clock=[0.0]; quota=f.layout.data/'state/telemt.limit.json'
+                f=self.fixture(); self.live_acceptance(f); quota=f.layout.data/'state/telemt.limit.json'
                 old=dict(last_reset_epoch_secs=0,users={} if case=='empty' else {'web-user':dict(user)})
                 def write(value):
                     quota.write_text(json.dumps(value)); quota.chmod(0o600); os.chown(quota,UID,GID)
                 write(old); f.original=f.engine.tree.inventory(f.layout.data)
-                start=f.controller.start
+                start=f.controller.start; starts=[]
                 def candidate_start():
                     start()
                     if s.UpdateReceipt.read(f.layout.receipt)==f.old: return
                     new=dict(last_reset_epoch_secs=1700000000,users={} if case in ('empty','missing-user') else {'web-user':dict(user)})
+                    starts.append(True)
+                    if case=='restart-loss' and len(starts)==2: new['users'].clear()
                     if case=='decrease': new['users']['web-user']['used_bytes']-=1
                     if case=='reset-change': new['users']['web-user']['last_reset_epoch_secs']+=1
                     write(new)
                 f.controller.start=candidate_start
-                original=f.engine.accept
-                f.engine.accept=lambda receipt,**kwargs: original(receipt,**kwargs) if receipt==f.old else s.UpdateEngine.accept(f.engine,receipt,**kwargs)
-                with patch.object(s,'read_config',return_value=dict(web=dict(vhosts=[dict(host='proxy.example.com')]),access=dict(users={'web-user':'1'*32}))),patch.object(s.UpdateWEBProbe,'run'),patch.object(s.time,'monotonic',side_effect=lambda:clock[0]),patch.object(s.time,'sleep',side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
+                with patch.object(s.UpdateWEBProbe,'run'):
                     if case in ('empty','canonicalized'):
                         f.engine.update(); self.assertEqual(s.UpdateJournal(f.layout).read()['phase'],'COMMITTED')
                     else:
@@ -705,11 +758,11 @@ class Transactions(unittest.TestCase):
                         f.assert_old(); self.assertEqual(s.update_quota_read(quota,UID),old)
 
     def test_graceful_candidate_restart_stop_and_start_failures_restore_full_old_generation(self):
-        config=dict(web=dict(vhosts=[dict(host='proxy.example.com')]),access=dict(users={'web-user':'1'*32}))
         for defect in ('stop','start'):
-            f=self.fixture(); clock=[0.0]; failures=[0]; stops=f.controller.stop; starts=f.controller.start; new_starts=[0]
+            f=self.fixture(); self.live_acceptance(f)
+            failures=[0]; stops=f.controller.stop; starts=f.controller.start; new_starts=[0]
             def stop(*args,**kwargs):
-                if defect=='stop' and s.UpdateReceipt.read(f.layout.receipt)!=f.old and clock[0]>=150 and not failures[0]:
+                if defect=='stop' and s.UpdateReceipt.read(f.layout.receipt)!=f.old and not kwargs.get('candidate'):
                     failures[0]+=1; raise ValueError('graceful candidate restart stop failed')
                 return stops(*args,**kwargs)
             def start():
@@ -719,23 +772,34 @@ class Transactions(unittest.TestCase):
                         failures[0]+=1; raise ValueError('candidate restart failed')
                 return starts()
             f.controller.stop=stop; f.controller.start=start
-            original=f.engine.accept
-            f.engine.accept=lambda receipt,**kwargs: original(receipt,**kwargs) if receipt==f.old else s.UpdateEngine.accept(f.engine,receipt,**kwargs)
-            with patch.object(s,'read_config',return_value=config),patch.object(s.UpdateWEBProbe,'run'),patch.object(s.time,'monotonic',side_effect=lambda:clock[0]),patch.object(s.time,'sleep',side_effect=lambda delay:clock.__setitem__(0,clock[0]+delay)):
+            with patch.object(s.UpdateWEBProbe,'run'):
                 with self.assertRaises(ValueError): f.engine.update()
             f.assert_old(); self.assertEqual(failures[0],1)
+
+    def test_precheck_refusal_keeps_running_old_with_historical_restart(self):
+        f=self.fixture(behavior='incompatible'); identity=f.controller.identity
+        f.controller.identity=lambda receipt:identity(receipt)|dict(restarts='1')
+        f.engine.accept=s.UpdateEngine.accept.__get__(f.engine)
+        config=dict(web=dict(vhosts=[dict(host='proxy.example.com')]),access=dict(users={'web-user':'1'*32}))
+        with patch.object(s,'read_config',return_value=config),patch.object(s.UpdateWEBProbe,'run'), \
+             patch.object(s.time,'sleep'),patch.object(f.controller,'stop',wraps=f.controller.stop) as stop:
+            with self.assertRaisesRegex(ValueError,'fixture candidate contract rejected'): f.engine.update()
+            stop.assert_not_called()
+        f.assert_old()
 
     def test_future_incompatible_noop_quota_reset_and_immutable_edit_refuse(self):
         for behavior in ('incompatible','noop','quota-reset','mutate'):
             f=self.fixture(version='4.0.0',behavior=behavior)
-            with self.assertRaises(ValueError): f.engine.update()
+            with patch.object(f.controller,'stop',wraps=f.controller.stop) as stop:
+                with self.assertRaises(ValueError): f.engine.update()
+                if behavior!='mutate': stop.assert_not_called()
             if behavior=='mutate':
                 self.assertEqual(s.UpdateJournal(f.layout).read()['phase'],'CRITICAL')
                 with self.assertRaises(ValueError): s.update_service_gate(f.layout)
             else: f.assert_old()
 
-    def test_frozen_drift_all_four_boundaries(self):
-        for check in range(1,5):
+    def test_frozen_drift_before_stop_and_before_commit(self):
+        for check in (1,2):
             f=self.fixture(drift=check)
             with self.assertRaises(ValueError): f.engine.update()
             f.assert_old()
@@ -744,7 +808,11 @@ class Transactions(unittest.TestCase):
         f=self.fixture(version='3.5.11')
         with self.assertRaises(ValueError): f.engine.update()
         self.assertEqual(s.update_generation(f.layout),f.old)
-        f.engine.releases=Releases('3.5.12'); f.engine.update()
+        f.engine.releases=Releases('3.5.12')
+        with patch.object(f.controller,'stop') as stop, patch.object(f.engine.releases,'download') as download:
+            f.engine.update()
+            stop.assert_not_called(); download.assert_not_called()
+        self.assertFalse(f.engine.isolation.calls)
         self.assertFalse(f.layout.stash.exists())
         self.assertEqual(s.update_generation(f.layout),f.old)
 
@@ -938,13 +1006,16 @@ class Transactions(unittest.TestCase):
             f.engine.journal.value['immutable']=f.controls; f.engine.journal.publish()
             def lookup(receipt):
                 calls[0]+=1
-                if calls[0]==(2 if after_readiness else 1): raise FileNotFoundError('transient /proc image')
+                if calls[0]==(2 if after_readiness else 1): raise FileNotFoundError(errno.ENOENT,'transient image','/proc/100/exe')
                 return identity(receipt)
             f.controller.identity=lookup
+            def check():
+                initial=s.UpdateEngine.accept(f.engine,f.old)
+                f.engine.verify_running(f.old,initial)
             with patch.object(s,'read_config',return_value=config),patch.object(s.UpdateWEBProbe,'run'):
                 if after_readiness:
-                    with self.assertRaises(FileNotFoundError): s.UpdateEngine.accept(f.engine,f.old,first=0)
-                else: s.UpdateEngine.accept(f.engine,f.old,first=0)
+                    with self.assertRaises(FileNotFoundError): check()
+                else: check()
             self.assertEqual(calls[0],2 if after_readiness else 3)
 
     def test_ambiguous_foreign_binary_and_missing_snapshot_close_gate(self):
@@ -988,6 +1059,16 @@ class Transactions(unittest.TestCase):
         with self.assertRaises(ValueError): s.update_service_gate(f.layout)
         f.layout.journal.unlink()
         with self.assertRaises(ValueError): s.update_service_gate(f.layout)
+
+    def test_failed_commit_publication_is_not_a_cleanup_failure(self):
+        f=self.fixture(); publish=f.engine.journal.publish
+        def failed_commit():
+            if f.engine.journal.value['phase']=='COMMITTED' and not f.engine.journal.value['error']:
+                raise OSError(errno.ENOSPC,'commit not written')
+            publish()
+        f.engine.journal.publish=failed_commit
+        with self.assertRaises(OSError): f.engine.update()
+        f.assert_old()
 
     def test_only_one_lkg_after_two_updates_and_cleanup_failure_keeps_commit(self):
         f=self.fixture(); f.engine.update()

@@ -10,7 +10,7 @@ source ./telemt-web-manager.sh
 # candidate. Real baseline receipt/gate publication is covered by update_boot.
 initialize_update_state() { return 0; }
 installed_release_identity() { binary_version "$BIN"; }
-installed_compatibility() { candidate_compatibility "$BIN" "$CONFIG"; }
+installed_compatibility() { [[ ${isolation_unavailable:-0} == 0 ]] && candidate_compatibility "$BIN" "$CONFIG"; }
 eval "$(declare -f recent_logs | sed '1s/recent_logs/official_recent_logs/')"
 eval "$(declare -f ensure_certificate | sed '1s/ensure_certificate/official_ensure_certificate/')"
 SANDBOX=$(mktemp -d)
@@ -423,7 +423,7 @@ for action in check_manager repair_manager; do
 done
 printf 'ok - Check and Repair still refuse an invalid installed release identity without changes\n'
 set +e
-(set -Eeuo pipefail; installed_compatibility() { return 1; }; update_manager) >"$SANDBOX/isolation-failure.log" 2>&1
+(set -Eeuo pipefail; isolation_unavailable=1 update_manager) >"$SANDBOX/isolation-failure.log" 2>&1
 result=$?
 set -e
 [[ $result != 0 ]]

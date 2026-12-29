@@ -110,7 +110,9 @@ session replay, sequenced uplink/ack/replay, conveyor negotiation when exposed,
 bounded authenticated downlink and close without evaluating candidate Javascript.
 The current upstream idle poll returns HTTP 204/cursor 0. A Ping, if emitted,
 must pass cursor/replay/Pong validation; an idle response proves bounded session
-liveness, not a real Telegram client exchange. Legacy 3.5.12 still requires uplink
+liveness, not a real Telegram client exchange. The full probe runs before
+downtime and after the live restart. Short probes omit only downlink and its
+conditional Ping/Pong exchange. Legacy 3.5.12 still requires uplink
 sequence/ack without conveyor. Generated TOML and the base unit are unchanged.
 Full isolated state rehearsal and post-activation checks decide compatibility,
 including synthetic compatible/incompatible 4.0.0; version numbers never substitute

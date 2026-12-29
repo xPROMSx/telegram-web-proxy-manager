@@ -63,13 +63,11 @@ class UpdateMetadataTests(unittest.TestCase):
             return enumerate_api(suffix)
         api.api=endpoint; policy=s.UpdateReleases(api)
         frozen=policy.freeze(policy.latest(),'x86_64')
-        policy.recheck(frozen,require_latest=False)  # before download
-        policy.recheck(frozen,require_latest=False)  # isolated precheck complete
         policy.recheck(frozen)  # final pre-STOP latest check
         count=len(api.calls); api.records.append(release('4.0.0',2000))
         policy.recheck(frozen,require_latest=False)  # activated transaction ignores new unrelated release
         self.assertEqual(api.calls[count:],list(responses))
-        self.assertEqual(len(api.calls),27)
+        self.assertEqual(len(api.calls),21)
         self.assertEqual(sum(x.startswith('/releases?') for x in api.calls),8)
         with self.assertRaises(ValueError): policy.recheck(frozen)
         for key,mutation in (('/releases/1000',lambda x:x['assets'][0].update(digest='sha256:'+'f'*64)),

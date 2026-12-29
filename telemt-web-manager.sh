@@ -739,16 +739,25 @@ wait_https_ready() {
 }
 
 path_health() {
-    local mode origin_port
-    nginx_test && service_active && listener_ready && process_identity || return 1
+    local mode origin_port=''
+    service_active && listener_ready && process_identity || return 1
     mode=$(helper decoy-mode "$CONFIG") || return 1
     if [[ $mode == http_upstream ]]; then
         origin_port=$(helper decoy-port "$CONFIG") || return 1
+    fi
+    route_health "$origin_port" "${1:-}"
+}
+
+# Universal Update already verifies the process and listener against its receipt.
+route_health() {
+    local origin_port=$1
+    nginx_test || return 1
+    if [[ -n $origin_port ]]; then
         nginx_port_owned "$origin_port" && http_ok "http://127.0.0.1:$origin_port/" || return 1
     fi
     http_ok -H "Host: $DOMAIN" http://127.0.0.1:18080/ || return 1
     # Both public paths use hostname-verified HTTPS on port 443.
-    if [[ ${1:-} == fresh ]]; then
+    if [[ ${2:-} == fresh ]]; then
         wait_https_ready || ui_die $'Telegram HTTPS route did not become ready after Nginx reload.\nCheck SNI routing, TLS certificate and public HTTPS reachability.' $'HTTPS-маршрут Telegram не стал доступен после перезагрузки Nginx.\nПроверьте SNI-маршрутизацию, TLS-сертификат и доступность публичного HTTPS.'
     else
         http_ok --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/" || return 1
@@ -1400,7 +1409,8 @@ load_installation() {
     local operation=${1:-install}
     [[ -f $STATE/manifest.json && ! -L $STATE/manifest.json ]] || ui_die 'Unmanaged installation; automatic update/migration not possible; manual review required' 'Принадлежность установки менеджеру не подтверждена; автоматическое обновление остановлено, требуется ручная проверка'
     managed_permissions || ui_die 'Unsafe managed ownership/permissions or symlink; manual review required' 'Обнаружены небезопасные права, владелец или символическая ссылка; требуется ручная проверка'
-    installed_release_identity >/dev/null || ui_die 'Invalid/missing installed release identity; manual review required' 'Идентификаторы установленного релиза отсутствуют или неверны; требуется ручная проверка'
+    # Update validates the same receipt in installed_compatibility before executing the ELF.
+    [[ $operation == update ]] || installed_release_identity >/dev/null || ui_die 'Invalid/missing installed release identity; manual review required' 'Идентификаторы установленного релиза отсутствуют или неверны; требуется ручная проверка'
     jq -e '.schema == 1' "$STATE/manifest.json" >/dev/null || ui_die 'Unknown manifest schema' 'Неизвестная схема manifest; операция остановлена'
     [[ $(systemctl show telemt.service -p FragmentPath --value) == "$UNIT" ]] || ui_die 'Unexpected service unit' 'Неожиданный unit службы; операция остановлена'
     managed_dropins || ui_die 'Service drop-ins need manual review' 'Дополнительные настройки службы требуют ручной проверки'
@@ -1435,8 +1445,7 @@ load_installation() {
 
 update_manager() {
     load_installation update
-    path_health || ui_die 'Existing installation unhealthy; update refused' 'Установка не прошла проверку работоспособности; обновление остановлено'
-    universal_update || ui_die 'Universal Update refused or rolled back; inspect private journal/backup evidence' 'Universal Update остановлен или отменён с восстановлением. Проверьте приватный журнал и резервную копию; может потребоваться ручное вмешательство'
+    universal_update
 }
 
 check_manager() {

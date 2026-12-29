@@ -189,6 +189,47 @@ def assert_running(version):
     return engine
 
 
+def measured_update(engine,case):
+    # Observe the production controller. Ready means the first verified process
+    # and listener after each stop, not an external client availability sample.
+    stops=[]; ready=[]
+    class TimedSystemd(s.UpdateSystemd):
+        def stop(self,candidate=False):
+            stops.append(time.monotonic())
+            super().stop(candidate)
+        def identity(self,receipt):
+            process=super().identity(receipt)
+            if len(ready)<len(stops):
+                assert receipt['installed_version']=='3.5.13'
+                ready.append((time.monotonic(),process['invocation']))
+            return process
+
+    engine.systemd=TimedSystemd(layout)
+    engine.releases=RecordedReleases()
+    with s.update_exclusive_lock(layout,inherit=False):
+        start=time.monotonic()
+        engine.update()
+        end=time.monotonic()
+    stop,restart=stops
+    (active,first),(running,second)=ready
+    verified=assert_running('3.5.13')
+    assert first!=second and second==verified.systemd.show()['InvocationID']
+    journal=engine.journal.read()
+    assert journal['phase']=='COMMITTED' and journal['normalized']
+    print(f'TWM_UPDATE_TIMING {case} 3.5.12 -> 3.5.13 seconds total={end-start:.3f} prepare={stop-start:.3f} '
+          f'stop_to_ready={active-stop:.3f} first_checks={restart-active:.3f} restart_to_ready={running-restart:.3f} '
+          f'final_checks_and_commit={end-running:.3f}',flush=True)
+    return journal
+
+
+def equal_update(engine):
+    engine.releases=RecordedReleases('fresh-x86_64')
+    receipt=engine.local_receipt()
+    process=engine.systemd.identity(receipt)
+    engine.update()
+    assert receipt==engine.local_receipt() and process==engine.systemd.identity(receipt)
+
+
 def arm_terminal_housekeeping(engine):
     journal=engine.journal.read(); assert journal['phase'] in s.UPDATE_TERMINAL
     backup=layout.backup(journal['transaction_id']); path=backup/'precheck'
@@ -315,6 +356,7 @@ check_manager
     # quota readback. Historical 3.5.12 -> 3.5.13 activation remains unchanged.
     s.update_private_directory(layout.stash)
     private=layout.stash/'.fresh-http-isolation'; private.mkdir(mode=0o700)
+    engine.isolation.run(engine.isolation.prepare(private/'precheck',layout.binary),'3.5.16')
     probe=engine.isolation.prepare(private/'root',layout.binary)
     engine.isolation.run(probe,'3.5.16',rehearsal=True)
     engine.discard_private(private)
@@ -328,9 +370,9 @@ check_manager
                   'fresh-idempotence',str(MANAGER/'telemt-web-manager.sh')],timeout=300)
     assert engine.immutable()==before
     assert {path:s.update_hash(path) for path in preserved}==identities
-    engine.releases=RecordedReleases('fresh-x86_64'); engine.update()
+    equal_update(engine)
     assert engine.immutable()==before and {path:s.update_hash(path) for path in preserved}==identities
-    print('TWM_FRESH_3516_OK actual Install/state/systemd/WEB/Check/idempotent rerun; historical 3.5.12 -> 3.5.13 recovery unchanged',flush=True)
+    print('TWM_FRESH_3516_OK actual Install/state/systemd/WEB/Check/idempotent rerun, equal Update preserved process',flush=True)
 
     # Return the disposable guest to its package HTTP profile. Convert only
     # the locally trusted test lineage to a webroot fixture (offline ACME).
@@ -425,8 +467,7 @@ check_manager
         cli(['bash',manager,'--check'],240)
         assert before==direct.immutable() and neighbor_reply('other.example.com')==b'neighbor'
         cli(['bash',manager,'--repair'],240)
-        direct.releases=RecordedReleases('fresh-x86_64')
-        direct.update()
+        equal_update(direct)
         cli(['bash',manager,'--install'],300)
         assert before==direct.immutable()
         assert all(p.read_bytes()==raw for p,raw in originals.items())
@@ -493,12 +534,10 @@ def main():
         update_isolation_guest.run(s,engine,ROOT)
         import update_filesystem_guest
         update_filesystem_guest.run(s,engine)
-        engine.releases=RecordedReleases()
         before=engine.immutable()
-        with s.update_exclusive_lock(layout,inherit=False): engine.update()
-        assert_running('3.5.13'); assert engine.immutable()==before|{
+        journal=measured_update(engine,'legacy')
+        assert engine.immutable()==before|{
             'gate':s.update_hash(layout.dropin)['sha256'],'recovery-unit':s.update_hash(layout.recovery_unit)['sha256']}
-        journal=s.UpdateJournal(layout).read(); assert journal['phase']=='COMMITTED' and journal['normalized']
         assert len(list(layout.stash.iterdir()))==1
         assert s.UpdateTree.validate(s.update_json(s.update_read(layout.backup(journal['transaction_id'])/'stopped-data-index.json',64*s.UPDATE_CHUNK)))
         stopped=layout.trees(journal['transaction_id'])/'old/state/telemt.limit.json'
@@ -508,12 +547,13 @@ def main():
         assert b'Check result: OK' in check and b'tg://' not in check
         assert len(list(layout.stash.iterdir()))==1,'read-only compatibility scratch survived Check'
         print('TWM_REAL_OFFLINE_CHECK_OK receipted 3.5.13, no GitHub/NIC, real private parser, scratch reaped',flush=True)
-        print('TWM_REAL_UPDATE_OK 3.5.12 -> 3.5.13; unchanged TOML/unit/Nginx/certificate/WEB link; 150s+45s restart; one LKG',flush=True)
+        print('TWM_REAL_UPDATE_OK 3.5.12 -> 3.5.13; unchanged TOML/unit/Nginx/certificate/WEB link; verified restart; one LKG',flush=True)
         authority=arm_terminal_housekeeping(engine)
         s.update_write_json(PHASE,dict(stage='committed-boot',authority=authority))
         print('TWM_REBOOT_REQUEST committed generation',flush=True)
         s.update_run(['systemctl','reboot']); return
     phase=s.update_json(s.update_read(PHASE)); stage=phase['stage']
+    old_canary=layout.data/'crash-old-state'
     if stage=='committed-boot':
         assert_terminal_housekeeping_boot('3.5.13',phase['authority'],'COMMITTED')
         print('TWM_COMMITTED_BOOT_OK new 3.5.13 authoritative, exact ExecCondition and real recovery unit',flush=True)
@@ -527,28 +567,28 @@ def main():
         engine.normalize(trees/'previous-accepted-fixture')
         old=journal['old']['receipt']
         engine.tree.clone(trees/'old',layout.data,index,normalized=True)
+        s.update_write(old_canary,b'original DATA')
         engine.publish_binary(layout.backup(journal['transaction_id'])/'old-binary',old['binary'])
         engine.publish_receipt(old)
         journal.update(phase='ROLLBACK_COMPLETE',intent=None,restored=True,lkg=journal['transaction_id'])
         engine.journal.publish(); engine.systemd.start()
-        class PowerLoss(s.UpdateEngine):
-            def accept(self,receipt,first=150,second=None):
-                if receipt['installed_version']=='3.5.13':
-                    deadline=time.monotonic()+90
-                    while True:
-                        try: self.systemd.identity(receipt); self.systemd.path_health(); break
-                        except (ValueError,s.UpdateCommandFailed):
-                            assert time.monotonic()<deadline; time.sleep(.2)
-                    path=layout.data/'state/crash-candidate-only'
-                    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
-                    try: os.write(fd,b'must disappear on full old recovery'); os.fchown(fd,self.tree.uid,self.tree.gid); os.fsync(fd)
-                    finally: os.close(fd)
-                    s.update_fsync(path.parent)
-                    s.update_write_json(PHASE,dict(stage='pending-boot',old=old))
-                    print('TWM_HARD_POWERLOSS_READY actual production Update: nonterminal candidate active; durable journal + sealed original FULL DATA',flush=True)
-                    while True: time.sleep(1)
-                return super().accept(receipt,first,second)
-        crash=PowerLoss(releases=RecordedReleases())
+        class PowerLoss(s.UpdateSystemd):
+            def stop(self,candidate=False):
+                if crash.journal.value['intent']!='STOP_CANDIDATE':
+                    return super().stop(candidate)
+                # The first real acceptance passed. Cut power with the
+                # candidate still serving, before executing the restart.
+                assert crash.journal.value['phase']=='CANDIDATE_RUNNING'
+                s.update_write(old_canary,b'candidate DATA')
+                path=layout.data/'state/crash-candidate-only'
+                fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+                try: os.write(fd,b'must disappear on full old recovery'); os.fchown(fd,crash.tree.uid,crash.tree.gid); os.fsync(fd)
+                finally: os.close(fd)
+                s.update_fsync(path.parent)
+                s.update_write_json(PHASE,dict(stage='pending-boot',old=old))
+                print('TWM_HARD_POWERLOSS_READY actual production Update: nonterminal candidate active; durable journal + sealed original FULL DATA',flush=True)
+                while True: time.sleep(1)
+        crash=s.UpdateEngine(systemd=PowerLoss(layout),releases=RecordedReleases())
         with s.update_exclusive_lock(layout,inherit=False): crash.update()
         raise AssertionError('power-loss fixture was not reached')
     if stage=='pending-boot':
@@ -561,18 +601,27 @@ def main():
             assert current['phase']!='CRITICAL','real boot recovery failed closed'
             if current['phase'] in s.UPDATE_TERMINAL: break
             assert time.monotonic()<deadline; time.sleep(.2)
-        assert_running('3.5.12')
+        completed=time.monotonic()
+        started=int(s.update_run(['systemctl','show','telemt-web-manager-recovery.service',
+                                  '-pExecMainStartTimestampMonotonic','--value']))/1_000_000
+        assert 0<started<completed
+        engine=assert_running('3.5.12')
         journal=s.UpdateJournal(layout).read(); assert journal['phase']=='ROLLBACK_COMPLETE'
+        assert engine.immutable()==journal['immutable']
         assert s.UpdateReceipt.read(layout.receipt)==phase['old']
+        assert s.update_read(old_canary)==b'original DATA'
         assert not (layout.data/'state/crash-candidate-only').exists()
         assert s.update_quota_read(layout.data/'state/telemt.limit.json',pwd.getpwnam('telemt').pw_uid)==dict(last_reset_epoch_secs=0,users={})
+        print(f'TWM_RECOVERY_TIMING seconds recovery_start_to_rollback_complete={completed-started:.3f}',flush=True)
         print('TWM_NONTERMINAL_BOOT_OK old 3.5.12 binary + FULL DATA + receipt restored; no candidate-only file; real old health; gate opens only after supervised restore',flush=True)
-        engine=s.UpdateEngine(); authority=arm_terminal_housekeeping(engine)
+        authority=arm_terminal_housekeeping(engine)
         s.update_write_json(PHASE,dict(stage='rollback-terminal-boot',authority=authority))
         print('TWM_REBOOT_REQUEST rollback terminal with pending housekeeping',flush=True)
         s.update_run(['systemctl','reboot']); return
     if stage=='rollback-terminal-boot':
-        assert_terminal_housekeeping_boot('3.5.12',phase['authority'],'ROLLBACK_COMPLETE')
+        engine=assert_terminal_housekeeping_boot('3.5.12',phase['authority'],'ROLLBACK_COMPLETE')
+        measured_update(engine,'retry')
+        assert s.update_read(old_canary)==b'original DATA'
         fresh_baseline_acceptance()
         print('TWM_BOOT_ALL_PASS',flush=True)
         s.update_run(['systemctl','poweroff']); return

@@ -459,9 +459,12 @@ The chosen release is frozen with signed annotated tag/object/commit, GitHub
 verification, release identity and both GNU archive/checksum asset identities.
 Metadata, API digests, exact single checksum filename/digest, archive hash and
 safe one-file extraction must agree before execution. Official HTTPS redirects
-are validated before following. Rechecks occur before download, after precheck,
-just before stopping the old service, and before commit. A newer stable before
-stop aborts; after stop the frozen transaction completes or rolls back.
+are validated before following. The initial freeze supplies both download
+identities. After precheck and backup preparation, the last pre-stop check
+repeats the double inventory and validates the frozen release, tag and assets.
+A newer stable release at this point aborts. Once the restarted candidate
+serves traffic, only the frozen identities are checked again before commit.
+No GitHub requests run during either planned service interruption.
 
 The root-only schema-1 receipt is
 `/var/lib/telemt-web-manager/telemt-release.json`: installed version, repository,
@@ -487,9 +490,15 @@ Installed compatibility checks for Update and install reruns use separately mark
 completion reaps it; an exclusive recovery cleans only schema-validated scratch
 whose supervisor is dead, after stopping its derived private cgroup. Live or
 unmarked/unknown scratch refuses automatic cleanup and needs manual review.
-Missing isolation tooling refuses. Precheck uses synthetic DATA and exact TOML,
-including an unknown-key negative. Stopped-state rehearsal uses a separate clone,
-two runtime/shutdown/restart cycles and semantic readback of actual stopped DATA.
+Missing isolation tooling refuses. Both private roots, including the copied
+tools and any local origin, are prepared while the old process still serves.
+Precheck uses synthetic DATA and exact TOML, including an unknown-key negative,
+a real launch and a full authenticated WEB session with downlink. Only after
+graceful stop does the second root receive a clone of the sealed DATA. It runs
+two launch/shutdown cycles on that copy with quota readback after each.
+Both use short WEB sessions with bootstrap, Hello/Welcome, session replay,
+uplink ACK/replay and close. Only the optional idle downlink wait is omitted.
+There is no fixed delay after a successful check.
 Production never seeds synthetic quota: missing/empty old users impose no quota
 preservation claim. An existing web-user must retain its reset timestamp and
 nondecreasing used_bytes; top-level reset time is derived and may be canonicalized. Only a pristine third clone can become the live candidate generation.
@@ -529,7 +538,9 @@ but a live transaction dependency never waits on its own lock-holding supervisor
 
 Nonterminal recovery restores the original full old DATA, binary and receipt,
 reloads systemd and proves old process, WEB, path and current-invocation journal
-health with a 15-second dwell. Repeated recovery is idempotent, including a crash
+health with a 15-second observation after full WEB. A pre-stop refusal may
+leave the same healthy old invocation running with its original restart count.
+Repeated recovery is idempotent, including a crash
 after the restarted old process legitimately writes data. COMMITTED is authoritative
 and boots the new generation. Catchable INT/TERM/HUP perform rollback; SIGKILL or
 power loss is recovered on the next boot/locked mutation. A killed manager can
@@ -539,14 +550,25 @@ retains evidence. Do not delete the journal/gate or mix binary/data manually;
 review the complete receipt, sealed index and backups before root-led recovery.
 Disk/fsync failure and external root modifications cannot guarantee recovery.
 
-Activation proves exact process image hash, PID/starttime/invocation, UID/GID,
-CAP_NET_ADMIN, cgroup/OOM/NRestarts, PID-owned listener, Nginx/local/public TLS/HTTP,
-optional SOCKS, authenticated WEB session and current journal. Acceptance samples
-0/5/15/30/60/90/120/150 seconds after readiness; a graceful stop/restart and another
-45 seconds follow. A full WEB probe runs after each readiness, with one lightweight
-probe at each interval end. Timed samples retain identity/cgroup/listener/path,
-current journal and deployment contracts without opening a new WEB session each
-time. Persistent DATA/quota is validated while stopped before restart.
+Activation verifies the exact process image, PID/starttime/invocation, UID/GID,
+CAP_NET_ADMIN, cgroup/OOM, restarts, PID-owned listener, current invocation
+journal, Nginx, local site, local/public HTTPS and optional SOCKS. Before an
+explicit start, the manager asks systemd to clear the Telemt unit's start
+counters so recent starts cannot consume the budget for switching and recovery.
+The configured limits, restart policy and start gate stay in force. A failed
+start is never retried. The 90-second readiness deadline covers activation,
+initial /proc races and waiting for the listener. A wrong listener, changed
+identity, permission error or failed health check fails immediately.
+
+The first live launch must pass short WEB and a process and journal recheck.
+A controlled graceful stop verifies persisted DATA and user quotas before
+restart. The second launch must pass full WEB, including the bounded downlink.
+After the long probe and provenance check, the manager checks the sealed old
+generation, routes, live generation, persisted quotas, managed settings, same
+process and current journal again. Success follows those checks immediately.
+The former 150-second and 45-second observation windows are gone. An error
+first occurring after COMMITTED does not trigger automatic rollback.
+
 Exact byte invariants cover manager-owned TOML, link, base unit, manifest, renewal
 hook, certificate ownership record, WEB/ACME vhosts and managed stream fragments.
 Certbot may rotate its valid owned lineage: current paths, private-key permissions,
@@ -563,10 +585,7 @@ backups remain. Post-commit cleanup failure reports accepted Update plus an expl
 cleanup warning, never rolls back the accepted generation; it must be resolved
 before another mutation. No menu action restores historical LKG.
 
-The final double latest-release inventory check runs before stopping old Telemt.
-Later revalidation checks only the frozen release/tag/assets; a newly published
-unrelated release cannot change an activated transaction. After graceful stop,
-every supported DATA file and directory is fsynced through no-follow descriptors
+After graceful stop, every supported DATA file and directory is fsynced through no-follow descriptors
 and rechecked before the rollback generation is sealed. Recovery unit publication
 precedes the drop-in that activates its dependency. A valid terminal authoritative
 generation may boot while housekeeping is pending; cleanup errors stay visible
@@ -1344,7 +1363,7 @@ Universal Update проверяет новую установку с неизм�
 capabilities; его временные файлы ограничены private root. Оба процесса не получают
 доступ к рабочему Nginx или чужим сайтам; origin-процесс не может читать приватный
 TOML кандидата.
-Таймеры 150/45, алгоритм транзакции, DATA, LKG и recovery не меняются.
+Проверки сайта входят в обычную транзакцию Update с сохранением DATA, LKG и recovery.
 
 **3X-UI Backup:** актуальный 3X-UI AUTO NGINX распознаёт штатные конфигурации TWPM
 (подтверждено владельцем на живом сервере 2026-11-11). Backup 3x не заменяет
@@ -1355,12 +1374,12 @@ TOML кандидата.
 
 ## Update presentation и историческая приёмка 1.0.0
 
-TTY Update shows five stages and elapsed stability/restart progress, without hiding
-the cursor or using a background process. NO_COLOR disables ANSI colors; TERM=dumb
-and non-TTY keep line-oriented diagnostics. Interactive Russian uses localized
-stage/results/recovery messages; noninteractive diagnostics remain English. The renderer does not change 150s + 45s
-acceptance, validation samples, WEB probes, transaction order or rollback decisions.
-Failure ends the progress line and retains stage/error/rollback information.
+TTY Update shows release selection, preparation, service stop and DATA
+verification, activation and controlled restart. It reports installed and
+selected versions, failure stage and recovery outcome without a countdown.
+NO_COLOR disables ANSI colors. TERM=dumb and non-TTY output remain line-oriented.
+Interactive Russian uses localized messages. Noninteractive diagnostics remain English.
+
 Owner live acceptance of these 1.0.0 paths completed on Ubuntu 26.04 x86_64 after
 `xPROMSx/3x-ui-auto-nginx` Fresh Install, using exact manager commit
 `1b23cf92b1a1a6b69b7d47b3e47ac3bd28dfcc9d`. Telemt Fresh Install 3.5.12 reused the
