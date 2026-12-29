@@ -6,7 +6,7 @@ artifacts=${TELEMT_UPDATE_ARTIFACTS:?Verified official artifacts required}
 family=${1:-24.04}
 [[ $family == 24.04 || $family == 26.04 ]]
 docker build --secret "id=system_ca,src=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}" \
-    -f tests/ci_arm.Dockerfile -t "twm-arm:$family" .
+    --build-arg "UBUNTU_VERSION=$family" -f tests/ci_arm.Dockerfile -t "twm-arm:$family" .
 # Literal child-shell variables must expand inside the disposable container.
 # shellcheck disable=SC2016
 docker run --rm --network=none --read-only --cap-drop=ALL \

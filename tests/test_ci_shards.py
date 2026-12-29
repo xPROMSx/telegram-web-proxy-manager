@@ -35,6 +35,20 @@ class ShardTests(unittest.TestCase):
             combined.extend(first + second)
         self.assertCountEqual(combined, all_cases + [s for s in all_cases if s not in independent])
 
+    def test_uninstall_parts_select_their_own_fixture(self):
+        path = 'tests/uninstall.sh'
+        plan = (ROOT/path).read_text().split('(( EUID == 0 ))')[0]
+        script = plan + r'''
+sandbox=generated
+python3() { [[ $2 == "$sandbox/includes" && $6 == includes ]]; }
+select_fixture "$@"
+printf '%s' "$TWM_TEST_NGINX_FIXTURE"
+'''
+        for part in ('1', '2'):
+            for args, fixture in (([], 'tests/fixtures/nginx-3x-ui'), (['--includes'], 'generated/includes')):
+                command = ['bash', '-c', script, path, '--part', part, *args]
+                self.assertEqual(subprocess.check_output(command, cwd=ROOT, text=True), fixture)
+
     def test_nginx_coverage(self):
         # Record calls instead of downloading profiles or starting Nginx.
         script = r'''

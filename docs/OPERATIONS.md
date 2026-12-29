@@ -688,7 +688,11 @@ python3 tools/ci.py nginx_1       # One suite by workflow job ID
 Use the same commands on a backup machine. The runner tests the committed
 HEAD in disposable environments and reuses Docker build layers. Local FULL
 verifies official Telemt artifacts once per run and shares them read-only.
-No personal GitHub token is required. Keep private logs off the PR.
+No personal GitHub token is required. Repeated FULL runs can hit the anonymous
+GitHub API limit. A failure reports the suite, exit status and private log in
+`~/.cache`. Keep these logs off the PR. Fix the cause before rerunning.
+Only the Lifecycle PTY fixture gets a temporary `/run/systemd/system` directory
+for its simulated init facts. Both real systemd checks require KVM.
 
 Choose the verification path before opening a product PR. Scope, commit
 identity and the required gate run on GitHub in both paths.

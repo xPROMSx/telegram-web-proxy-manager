@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # The existing 24.04 qemu-user contract needs no kernel, systemd or boot disk.
-FROM ubuntu:24.04
+ARG UBUNTU_VERSION=24.04
+FROM ubuntu:${UBUNTU_VERSION}
 RUN --mount=type=secret,id=system_ca,mode=0444,target=/run/secrets/system-ca.pem \
     --mount=type=bind,source=tests/ci_apt.sh,target=/tmp/ci_apt.sh \
     bash /tmp/ci_apt.sh --image \

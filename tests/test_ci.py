@@ -202,14 +202,15 @@ class ManifestTests(unittest.TestCase):
             meta.write_text(json.dumps(manifest).replace(token, replacement))
             with self.subTest(token=token), self.assertRaises(AssertionError):
                 ci_manifest.check(self.root)
-        workflow['jobs']['arm']['steps'] = [s for s in workflow['jobs']['arm']['steps']
-                                            if 'update_provenance.py' not in s.get('run', '')]
-        manifest['entrypoints'] = [e for e in manifest['entrypoints']
-                                   if not (e['job'] == 'arm' and e['path'] == 'tests/update_provenance.py')]
-        path.write_text(yaml.safe_dump(workflow))
-        meta.write_text(json.dumps(manifest))
-        with self.assertRaises(AssertionError):
-            ci_manifest.check(self.root)
+        for job, command in [('arm', 'update_provenance.py'), ('telemt', 'pinned.sh --versions')]:
+            value = copy.deepcopy(workflow)
+            steps = value['jobs'][job]['steps']
+            steps[:] = [s for s in steps if command not in s.get('run', '')]
+            entries = [e for e in manifest['entrypoints'] if e['job'] != job or command not in e['command']]
+            path.write_text(yaml.safe_dump(value))
+            meta.write_text(json.dumps(dict(manifest, entrypoints=entries)))
+            with self.subTest(command=command), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
 
     def test_concurrency_cancels_only_older_runs_of_the_same_pr(self):
         workflow = yaml.safe_load((ROOT/'.github/workflows/checks.yml').read_text())
@@ -275,6 +276,27 @@ class ManifestTests(unittest.TestCase):
     def test_broken_discovery_refused(self):
         path = self.root/'tests/run.sh'; path.write_text(path.read_text().replace("'test_*.py'", "'test_safety.py'"))
         with self.assertRaises(AssertionError): ci_manifest.check(self.root)
+
+    def test_commented_discovery_in_either_suite_refused(self):
+        for script in ('run.sh', 'ci_static.sh'):
+            path = self.root/'tests'/script
+            original = path.read_text()
+            path.write_text(original.replace('python3 -m unittest', '# python3 -m unittest'))
+            with self.subTest(script=script), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
+            path.write_text(original)
+
+    def test_identity_event_cannot_be_overridden(self):
+        path = self.root/'.github/workflows/checks.yml'
+        original = yaml.safe_load(path.read_text())
+        for level in ('job', 'step'):
+            workflow = copy.deepcopy(original)
+            job = workflow['jobs']['identity']
+            target = job if level == 'job' else job['steps'][-1]
+            target['env'] = {'CI_EVENT': 'push'}
+            path.write_text(yaml.safe_dump(workflow))
+            with self.subTest(level=level), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
 
     def test_gate_omission_or_optimistic_job_condition_refused(self):
         path = self.root/'.github/workflows/checks.yml'; original = yaml.safe_load(path.read_text())

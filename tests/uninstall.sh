@@ -32,6 +32,14 @@ case "$*" in
     '--part 2'|'--part 2 --includes') scenarios=("${second[@]}");;
     *) die 'Usage: uninstall.sh [--part 1|2] [--includes]';;
 esac
+select_fixture() {
+    if [[ $* == *--includes ]]; then
+        python3 tests/three_x_ui.py "$sandbox/includes" --script x-ui-latest.sh --profile includes
+        TWM_TEST_NGINX_FIXTURE="$sandbox/includes"
+    elif (( $# )); then
+        TWM_TEST_NGINX_FIXTURE=tests/fixtures/nginx-3x-ui
+    fi
+}
 (( EUID == 0 )) || die 'Run uninstall fixtures as root'
 if (( ! inside )); then exec unshare --mount --propagation private bash "$0" --inside "$@"; fi
 sandbox=$(mktemp -d)
@@ -48,12 +56,7 @@ finish_fixture() {
     exit "$result"
 }
 trap finish_fixture EXIT
-if [[ $* == *--includes ]]; then
-    python3 tests/three_x_ui.py "$sandbox/includes" --script x-ui-latest.sh --profile includes
-    TWM_TEST_NGINX_FIXTURE="$sandbox/includes"
-elif (( $# )); then
-    TWM_TEST_NGINX_FIXTURE=tests/fixtures/nginx-3x-ui
-fi
+select_fixture "$@"
 openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=proxy.example.com \
     -addext subjectAltName=DNS:proxy.example.com -keyout "$sandbox/key" -out "$sandbox/cert" >/dev/null 2>&1
 mkdir "$sandbox/tools"

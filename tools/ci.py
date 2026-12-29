@@ -23,6 +23,8 @@ def docker_suite(job, source, image, artifacts, commands):
     args = ['docker', 'run', '--rm', '--init', '--memory=2g', '-v', f'{source}:/src:ro']
     script = []
     if job == 'provenance':
+        # The verifier requires root ownership of every ancestor in the container.
+        script.append('sudo chown 0:0 /evidence')
         args += ['-v', f'{artifacts}:/evidence', '-e', 'TELEMT_UPDATE_ARTIFACTS=/evidence']
     elif job.startswith('uninstall_'):
         args += ['--cap-add=SYS_ADMIN', '--device-cgroup-rule=b 1:3 m']
@@ -94,7 +96,12 @@ def run(target, work, sha):
             saved = work.parent / (work.name + '-' + log.name)
             log.chmod(0o600)
             log.rename(saved)
-            print(f'FAIL {job} {duration:.1f}s exit={result.returncode} log={saved}', flush=True)
+            with saved.open(errors='replace') as lines:
+                stages = {f"RUN {entry['path']}": entry['path'] for entry in commands}
+                stage = next(iter(stages.values())) if len(stages) == 1 else 'container setup'
+                for line in lines:
+                    stage = stages.get(line.strip(), stage)
+            print(f'FAIL {job} {duration:.1f}s at {stage} exit={result.returncode} log={saved}', flush=True)
             return False
         print(f'PASS {job} {duration:.1f}s', flush=True)
         return True
@@ -107,7 +114,7 @@ def run(target, work, sha):
     finally:
         if prepare:
             subprocess.run(['docker', 'run', '--rm', '--user=0', '--network=none', '-v', f'{artifacts}:/evidence',
-                            image, 'find', '/evidence', '-mindepth', '1', '-delete'], check=True)
+                            image, 'chown', '-R', f'{os.getuid()}:{os.getgid()}', '/evidence'], check=True)
     return all(results)
 
 
@@ -122,8 +129,12 @@ def main():
     cache = Path.home() / '.cache'
     cache.mkdir(exist_ok=True)
     start = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix='twpm-ci-', dir=cache) as directory:
-        ok = run(target, Path(directory), sha)
+    try:
+        with tempfile.TemporaryDirectory(prefix='twpm-ci-', dir=cache) as directory:
+            ok = run(target, Path(directory), sha)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f'BLOCKED {target} {sha} ({error})', file=sys.stderr)
+        return 1
     print('PASS' if ok else 'FAIL', target, sha, f'{time.monotonic()-start:.1f}s')
     return 0 if ok else 1
 

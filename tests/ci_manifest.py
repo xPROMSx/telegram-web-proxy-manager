@@ -33,6 +33,7 @@ def check(root=ROOT):
     assert jobs['required']['if'] in ('always()', '${{ always() }}')
     assert set(jobs['required']['needs']) == set(REQUIRED), 'gate omitted a job'
     for name, job in jobs.items():
+        assert workflow['env'].keys().isdisjoint(job.get('env', {})), 'job overrides workflow inputs'
         checkout = job['steps'][0]
         assert re.fullmatch('actions/checkout@[0-9a-f]{40}', checkout['uses'])
         assert checkout['with']['ref'] == workflow['env']['CI_HEAD']
@@ -41,6 +42,7 @@ def check(root=ROOT):
             assert checkout['with']['fetch-depth'] == 0
         assert not job.get('continue-on-error', False), 'job failure is ignored'
         for step in job['steps']:
+            assert workflow['env'].keys().isdisjoint(step.get('env', {})), 'step overrides workflow inputs'
             if 'TELEMT_TEST_GITHUB_TOKEN' in step.get('env', {}):
                 assert step['run'] == 'bash tests/pinned.sh' or 'python3 tests/update_provenance.py ' in step['run']
             assert 'if' not in step and not step.get('continue-on-error', False), 'step can bypass coverage'
@@ -91,13 +93,16 @@ def check(root=ROOT):
             assert commands(f'uninstall_{profile}_{part}').endswith(f'bash tests/uninstall.sh --part {part}' + suffix)
     for job, version in SYSTEM.items():
         assert commands(job).endswith('bash tests/update_boot.sh ' + version)
+    assert [e['command'] for e in entries if e['path'] == 'tests/pinned.sh'] == [
+        'bash tests/pinned.sh', 'bash tests/pinned.sh --versions']
     assert 'bash tests/uninstall.sh' not in commands('lifecycle')
     assert 'python3 tests/ci_plan.py gate' in commands('required')
     discovery = manifest['discovery']
     assert discovery == {'pattern': 'tests/test_*.py', 'entrypoint': 'tests/run.sh',
                          'command': "python3 -m unittest discover -s tests -p 'test_*.py' -v"}
     assert discovery['entrypoint'] in reachable
-    assert discovery['command'] in (root / discovery['entrypoint']).read_text()
+    assert discovery['command'] in (root / discovery['entrypoint']).read_text().splitlines()
+    assert discovery['command'].replace('test_*', 'test_ci*') in (root / 'tests/ci_static.sh').read_text().splitlines()
     discovered = {str(p.relative_to(root)) for p in root.glob(discovery['pattern'])}
     assert discovered, 'empty discovery'
 
