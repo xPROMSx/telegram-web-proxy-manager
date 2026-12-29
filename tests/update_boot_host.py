@@ -11,7 +11,7 @@ import uuid
 family,work,source,artifacts=sys.argv[1:]
 assert Path('/dev/kvm').is_char_device(), 'KVM device unavailable on runner'
 print('System accelerator: KVM; 2 vCPU; 1536 MiB; no TCG fallback',flush=True)
-work=Path(work); combined=[]
+work=Path(work); combined=[]; cut_at=None
 for attempt in range(4):
     name='twm-boot-'+uuid.uuid4().hex
     log=work/f'boot-{family}-{attempt}.log'
@@ -35,13 +35,17 @@ for attempt in range(4):
                     incoming.seek(offset); block=incoming.read(65536); offset+=len(block); buffer+=block
                 while b'\n' in buffer:
                     line,buffer=buffer.split(b'\n',1)
-                    if b'TWM_' in line or b'Acceptance sample' in line:
+                    if b'TWM_' in line:
                         text=line.decode(errors='replace'); print(text,flush=True); combined.append(text)
                     counts=re.search(rb'logs: errors=([0-9]+), warnings=([0-9]+)',line)
                     if counts:
                         print('Actual invocation journal counts: errors='+counts[1].decode()+', warnings='+counts[2].decode(),flush=True)
                     if b'TWM_BOOT_FAIL' in line: raise AssertionError('guest assertion failed; inspect private boot log')
+                    if b'TWM_NONTERMINAL_BOOT_OK' in line:
+                        assert cut_at is not None
+                        print(f'Host seconds power_cut_to_verified_recovery={time.monotonic()-cut_at:.3f} including reboot',flush=True)
                     if b'TWM_HARD_POWERLOSS_READY' in line:
+                        cut_at=time.monotonic()
                         subprocess.run(['docker','kill','--signal=KILL',name],check=True,stdout=subprocess.DEVNULL)
                         cut=True; break
                 time.sleep(.1)
@@ -56,5 +60,6 @@ else: raise AssertionError('four actual boots did not complete committed/nonterm
 assert all(any(marker in line for line in combined) for marker in
     ('TWM_DIRECT_HTTPS_OK','TWM_STREAM_UNINSTALL_OK','TWM_FRESH_3516_OK','TWM_FRESH_HTTP_ISOLATION_OK','TWM_HTTPS_SNI_RELOAD_OK','TWM_EMPTY_QUOTA_BASELINE_OK','TWM_EMPTY_QUOTA_UPDATE_OK','TWM_SYNTHETIC_QUOTA_CANONICALIZED_OK','TWM_PARTITION_IO_CONTRACT_OK','TWM_BASELINE_ISOLATION_OK','TWM_HOSTILE_ISOLATION_ALL_PASS','TWM_FILESYSTEM_REAL_PASS',
      'TWM_REAL_UPDATE_OK','TWM_REAL_OFFLINE_CHECK_OK','TWM_COMMITTED_BOOT_OK','TWM_HARD_POWERLOSS_READY','TWM_NONTERMINAL_BOOT_OK',
+     'TWM_UPDATE_TIMING legacy','TWM_UPDATE_TIMING retry','TWM_RECOVERY_TIMING',
      'TWM_TERMINAL_HOUSEKEEPING_BOOT_OK COMMITTED','TWM_TERMINAL_HOUSEKEEPING_BOOT_OK ROLLBACK_COMPLETE'))
 print(f'REAL Ubuntu {family} boot/systemd/official Update/hard-power-loss recovery: PASS; no skips or fallback',flush=True)

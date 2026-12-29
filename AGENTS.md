@@ -160,7 +160,10 @@ are language-independent. WEB link display requires terminal stdin/stdout/stderr
 - Update preserves receipt/journal/generation schemas, the systemd start gate,
   recovery barrier, full stopped DATA snapshots, LKG and rollback authority.
   Universal Update isolates candidate execution, proves provenance before execution
-  and retains the 150-second stability plus 45-second restarted acceptance.
+  and finishes on verified health. Run full WEB before downtime, two short
+  stopped-DATA rehearsals, short WEB on activation and full WEB after the
+  controlled restart. Revalidate the same process and current journal at commit.
+  Keep the separate 15-second observation for recovery only.
   Unknown or critical state needs manual review. Never delete a journal or state to
   bypass a refusal, and never mix old/new files or generations to force success.
   Fresh Install, Uninstall and manager bootstrap do not inherit all Universal Update

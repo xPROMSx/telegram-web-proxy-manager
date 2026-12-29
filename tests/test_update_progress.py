@@ -21,12 +21,11 @@ class ProgressTests(unittest.TestCase):
             with patch.dict(os.environ,environment,clear=True):
                 ui = s.UpdateProgress(out); self.assertTrue(ui.enabled)
                 ui.event(4,'legacy technical diagnostic')
-                with patch.object(s.time,'monotonic',return_value=150): ui.wait(150,0,150)
-                ui.sample(150); ui.finish('Stability check failed; rollback required',failed=True)
+                ui.finish('WEB check failed',failed=True)
             text = out.getvalue()
-            self.assertIn('[4/5]',text); self.assertIn('150 / 150 s',text)
+            self.assertIn('[4/5]',text); self.assertNotIn('Please wait',text)
             self.assertNotIn('legacy technical diagnostic',text); self.assertNotIn('Acceptance sample',text)
-            self.assertIn('\n✗ Stability check failed; rollback required',re.sub(r'\x1b\[[0-9;]*m','',text))
+            self.assertIn('\n✗ WEB check failed',re.sub(r'\x1b\[[0-9;]*m','',text))
             self.assertEqual('\033[' in text,no_color is None)
             self.assertNotIn('\033[?25',text)  # Cursor is never hidden.
 
@@ -35,52 +34,34 @@ class ProgressTests(unittest.TestCase):
             with patch.dict(os.environ,TERM=term):
                 ui = s.UpdateProgress(out); self.assertFalse(ui.enabled)
                 ui.event(2,'Running isolated candidate compatibility checks.')
-                with patch.object(s.time,'monotonic',return_value=0),patch.object(s.time,'sleep') as sleep:
-                    ui.wait(30,0,150); sleep.assert_called_once_with(30)
-                ui.sample(30); ui.finish('failure',failed=True)
-            text = out.getvalue()
-            self.assertIn('Running isolated',text); self.assertIn('Acceptance sample 30s',text)
-            self.assertNotIn('\033',text); self.assertNotIn('\r',text)
+                ui.finish('failure',failed=True)
+            self.assertEqual(out.getvalue(),'Running isolated candidate compatibility checks.\nfailure\n')
 
-    def test_progress_wait_does_not_change_deadline_or_run_checks(self):
-        out = Terminal()
-        with patch.dict(os.environ,TERM='xterm'),patch.object(s.time,'monotonic',side_effect=[0,1,2,3]),\
-             patch.object(s.time,'sleep') as sleep:
-            ui = s.UpdateProgress(out); ui.event(4,'legacy'); ui.wait(3,0,150)
-        self.assertEqual([call.args[0] for call in sleep.call_args_list],[1,1,1])
-
-    def test_russian_all_stages_and_both_acceptance_durations(self):
+    def test_russian_all_stages_without_countdown_or_wait(self):
         out=Terminal()
-        with patch.dict(os.environ,TERM='xterm',NO_COLOR='1'):
+        with patch.dict(os.environ,TERM='xterm',NO_COLOR='1'),patch.object(s.time,'sleep') as sleep:
             ui=s.UpdateProgress(out,language='ru')
             for stage in range(1,6): ui.event(stage,'legacy English diagnostic')
-            for stage,total in ((4,150),(5,45)):
-                ui.event(stage,'legacy')
-                with patch.object(s.time,'monotonic',return_value=total): ui.wait(total,0,total)
             ui.finish('Update succeeded',russian='Обновление завершено')
             ui.log('Rollback complete',russian='Восстановление завершено')
             ui.finish('Manual recovery required',failed=True,russian='Требуется ручное восстановление')
+            sleep.assert_not_called()
         text=out.getvalue()
-        for label in ('Проверка релиза','Проверка совместимости','Подготовка безопасного обновления',
-                      'Проверка стабильности','Проверка после перезапуска','150 / 150 с','45 / 45 с',
-                      'Подождите','Обновление завершено','Восстановление завершено','Требуется ручное восстановление'):
+        self.assertEqual(re.findall(r'\[([1-5])/5\]',text),list('12345'))
+        for label in ('Проверка релиза','Подготовка и проверка совместимости','Остановка Telemt',
+                      'Запуск и проверка новой версии','Контрольный перезапуск',
+                      'Обновление завершено','Восстановление завершено','Требуется ручное восстановление'):
             self.assertIn(label,text)
-        self.assertNotIn('legacy',text); self.assertNotIn('\033',text)
-        out=Terminal()
-        with patch.dict(os.environ,TERM='xterm'),patch.object(s.time,'monotonic',side_effect=[0,1,2,3]),patch.object(s.time,'sleep') as sleep:
-            ui=s.UpdateProgress(out,language='ru'); ui.event(4,'legacy'); ui.wait(3,0,150)
-        self.assertEqual([call.args[0] for call in sleep.call_args_list],[1,1,1])
+        for label in ('legacy','\033','\r','Подождите','█'): self.assertNotIn(label,text)
 
     def test_russian_dumb_terminal_is_plain_and_non_tty_stays_english(self):
         out=Terminal()
         with patch.dict(os.environ,TERM='dumb'):
             ui=s.UpdateProgress(out,language='ru'); self.assertFalse(ui.enabled)
-            ui.event(5,'Restart verification'); ui.sample(45)
-            with patch.object(s.time,'monotonic',return_value=0),patch.object(s.time,'sleep') as sleep:
-                ui.wait(45,0,45); sleep.assert_called_once_with(45)
+            ui.event(5,'Restart verification')
             ui.finish('Failure',failed=True,russian='Ошибка обновления')
-        self.assertIn('Проверка после перезапуска',out.getvalue())
-        self.assertIn('Проверка на 45 с',out.getvalue())
+        self.assertIn('Контрольный перезапуск',out.getvalue())
+        self.assertIn('Ошибка обновления',out.getvalue())
         self.assertNotIn('\033',out.getvalue()); self.assertNotIn('\r',out.getvalue())
         out=io.StringIO()
         with patch.dict(os.environ,TERM='xterm',TWM_UI_LANGUAGE='ru'):
@@ -107,6 +88,9 @@ class ProgressTests(unittest.TestCase):
                         with self.assertRaises(ValueError): f.engine.update()
                     else: f.engine.update()
                 text=out.getvalue()
+                stages=re.findall(r'\[([1-5])/5\]',text)
+                self.assertIn('Установлена Telemt 3.5.12, выбрана ',text)
+                self.assertEqual(stages, list({'equal':'1','success':'12345'}.get(outcome,'1234')))
                 if outcome=='success':
                     self.assertIn('Telemt успешно обновлён: 3.5.12 → 3.5.13',text)
                     self.assertEqual(t.s.UpdateJournal(f.layout).read()['phase'],'COMMITTED')

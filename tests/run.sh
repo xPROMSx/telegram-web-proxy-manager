@@ -52,16 +52,28 @@ socks_probe
 # BIN-only update cases now live in the stronger root filesystem/journal crash
 # matrix (tests/update_transactions.py): equal health, rejected candidate,
 # concurrent config edit, full DATA/binary rollback and future release policy.
-# This shell fixture verifies the public operation routes through the new engine.
+# The engine probes the current route before release discovery. Calling it
+# from the outer shell as well repeats public HTTPS and optional SOCKS traffic.
 # shellcheck disable=SC2016
-run_case 'normal Update delegates to universal transactional helper after existing health' bash -c '
+run_case 'Update checks existing routes once through the transactional helper' bash -c '
 source "$ROOT/telemt-web-manager.sh"
-load_installation() { printf loaded >"$SANDBOX/load"; }
-path_health() { [[ -f $SANDBOX/load ]]; printf healthy >"$SANDBOX/health"; }
-universal_update() { [[ -f $SANDBOX/health ]]; printf delegated >"$SANDBOX/delegated"; }
+load_installation() { [[ $1 == update ]]; DOMAIN=proxy.example.com; }
+path_health() { exit 57; }
+nginx_test() { printf "nginx "; }
+nginx_port_owned() { [[ $1 == 18081 ]] && printf "origin "; }
+http_ok() { printf "%s " "${!#%%:*}"; }
+socks_probe() { printf socks; }
+universal_update() { [[ $DOMAIN == proxy.example.com ]] && route_health 18081; }
 download_candidate() { exit 58; }
-update_manager
-[[ $(cat "$SANDBOX/delegated") == delegated ]]
+update_manager >"$SANDBOX/update-route"
+[[ $(cat "$SANDBOX/update-route") == "nginx origin http http https https socks" ]]
+preflight() { :; }; take_lock() { :; }; recover_update() { :; }
+universal_update() { printf "Rollback complete\n" >&2; return 23; }
+set +e
+(set -e; main --update) >"$SANDBOX/update-failure" 2>&1
+status=$?
+set -e
+[[ $status == 23 && $(cat "$SANDBOX/update-failure") == "Rollback complete" ]]
 '
 
 # SC2016: this literal is executed by the child Bash, which must expand its variables.

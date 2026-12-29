@@ -89,8 +89,7 @@ class HelperRefusalTests(unittest.TestCase):
     def test_accept_retains_fixed_readiness_deadline(self):
         engine = object.__new__(s.UpdateEngine)
         engine.systemd = Mock()
-        engine.systemd.show.return_value = {'ActiveState':'active', 'NRestarts':'0'}
-        engine.systemd.identity.side_effect = lambda receipt: s.require(False, 'running executable pathname mismatch')
+        engine.systemd.identity.side_effect = s.UpdateNotReady('Telemt listener not bound')
         with patch.object(s.time, 'monotonic', side_effect=[0, 91]):
             with self.assertRaisesRegex(s.SafetyRefusal, '^Telemt identity/listener readiness deadline$'):
                 engine.accept({})

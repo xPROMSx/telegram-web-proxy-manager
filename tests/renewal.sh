@@ -142,12 +142,14 @@ nginx_test() { return 0; }
 nginx_reload() { return 0; }
 restart_service() { printf restarted >"$sandbox/restarted"; }
 wait_ready() { return 0; }
-universal_update() { printf delegated >"$sandbox/delegated"; }
+# Model the engine's initial route check with real OpenSSL expiry validation.
+http_ok() { [[ ${!#} != https://* ]] || openssl x509 -in "$CERT_ROOT/live/$DOMAIN/fullchain.pem" -noout -checkend 0 >/dev/null; }
+universal_update() { route_health "" || return 1; printf checked >"$sandbox/healthy"; }
 for action in update_manager repair_manager; do
     "$action" >"$sandbox/action.log" 2>&1
     grep -q '^Standalone Certbot renewal requires free TCP port 80' "$sandbox/action.log"
 done
-[[ -f $sandbox/delegated && -f $sandbox/restarted ]]
+[[ -f $sandbox/healthy && -f $sandbox/restarted ]]
 cmp "$CONFIG" "$BACKUP/config.toml"
 [[ $(stat -c '%u:%g:%a' "$CONFIG") == 0:424242:640 ]]
 [[ $(stat -c '%u:%g:%a' "$BACKUP/config.toml") == 0:0:600 ]] || die 'Repair backup retains the managed group or unsafe mode'
@@ -165,12 +167,10 @@ grep -q 'Check result: FAILED' "$sandbox/near-expiry.log"
 for action in update_manager repair_manager; do "$action" >"$sandbox/near-expiry-action.log" 2>&1; done
 assert_rejected 'Install near-expiry certificate' certificate_health_contract
 grep -q 'Certificate expires within 7 days' "$sandbox/refusal.log"
-# Real OpenSSL expiry failure models the existing verified HTTPS health boundary.
 openssl x509 -in "$CERT_ROOT/live/$DOMAIN/fullchain.pem" -signkey "$CERT_ROOT/live/$DOMAIN/privkey.pem" \
     -days 0 -out "$sandbox/expired.pem" >/dev/null 2>&1
 cp "$sandbox/expired.pem" "$CERT_ROOT/live/$DOMAIN/fullchain.pem"
-rm "$sandbox/delegated"
-path_health() { openssl x509 -in "$CERT_ROOT/live/$DOMAIN/fullchain.pem" -noout -checkend 0 >/dev/null; }
-assert_rejected 'Update expired certificate before delegation' update_manager
-[[ ! -e $sandbox/delegated && ! -e $sandbox/service-mutation ]]
-printf 'ok - near-expiry Check completes FAILED; Update/Repair continue; expired Update refuses before delegation\n'
+rm "$sandbox/healthy"
+assert_rejected 'Update expired certificate during initial route check' update_manager
+[[ ! -e $sandbox/healthy && ! -e $sandbox/service-mutation ]]
+printf 'ok - near-expiry Check completes FAILED; Update/Repair continue; expired Update refuses before mutation\n'
