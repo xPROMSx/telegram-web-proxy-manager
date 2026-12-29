@@ -26,7 +26,7 @@ PY
     pid=''
     origin_pid=''
     # Invoked by EXIT trap, including failed readiness/classification/shutdown.
-    # shellcheck disable=SC2317
+    # shellcheck disable=SC2317,SC2329
     stop_on_failure() {
         if [[ -n $origin_pid ]]; then kill -TERM "$origin_pid" 2>/dev/null || true; wait "$origin_pid" 2>/dev/null || true; fi
         if [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null; then
