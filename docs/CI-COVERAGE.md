@@ -1,46 +1,56 @@
 # CI coverage truth table
 
-## CI jobs and scope (Phase 1)
+## CI jobs and scope
 
-The workflow always starts `Plan / Scope`, then `CI / Static`. Only changes to
-the eight existing READMEs (`README.md`, `README.en.md`, `README.ru.md`,
-`README_AR.md`, `README_ES.md`, `README_FA.md`, `README_TR.md`, `README_ZH_CN.md`)
-and `docs/**` select `DOCS_ONLY`.
-An unknown/empty diff, invalid revision or any other path selects `FULL`.
-There is no workflow-level path exclusion.
-Workflow concurrency groups PR runs by workflow/event/PR number, cancelling an
-unfinished older run when a new commit arrives. Other PRs have separate groups.
-Push groups use the unique run ID and do not cancel running or pending main
-checks; `cancel-in-progress: false` alone would still displace a pending run in
-a shared group. Exact-HEAD checkout and the final required gate remain unchanged.
+`tests/ci_plan.py` classifies the exact PR head or main push, including deletions
+and both sides of renames. Draft PRs follow the same rules as other PRs.
 
-| Job | DOCS_ONLY | FULL |
+- External PRs, PR branches starting with `full/`, unknown paths or events,
+  invalid revisions and empty or unreadable diffs select `FULL`.
+- Only regular, non-executable files in the eight existing READMEs and `docs/**`
+  qualify for `DOCS_ONLY`. See the allowlist in `tests/ci_plan.py`.
+- Ordinary same-repository product PRs, including unit tests, use `FAST`.
+  Changes to CI infrastructure or policy in a PR require `FULL`. A normal
+  push of the reviewed changes to main uses `FAST` even for CI changes.
+
+| GitHub jobs | DOCS_ONLY | FAST | FULL |
+| --- | --- | --- | --- |
+| Plan / Scope, CI / Commit identity, CI / Static, CI / Required | Required | Required | Required |
+| CI / Regression | Skip | Required | Required |
+| Telemt, Lifecycle, four Uninstall parts, two Nginx parts | Skip | Skip | Required |
+| Ubuntu 26.04 and 24.04, ARM64 | Skip | Skip | Required |
+
+Scope, identity and Static start independently. Regression and the selected
+integration and system jobs start after Scope on separate runners. A new commit
+cancels older runs of the same PR. Separate groups protect other PRs and each
+main push. `CI / Required` recomputes the mode and checks every expected job
+result, including each split part. Only the skips in the table are allowed.
+The gate cannot verify [local FULL evidence](OPERATIONS.md#tests).
+
+Regression runs root discovery and shell contracts, bootstrap, preflight,
+versions, locks, transactions and the bootstrap recovery barrier. Static also
+runs the CI tests as a regular user. Telemt exercises pin verification, download,
+staging, real runtime, evidence parity and standalone conntrack. Lifecycle covers
+Fresh, rollback, account cleanup, bootstrap signals and the WEB-link PTY.
+
+| Split suite | Part 1 | Part 2 |
 | --- | --- | --- |
-| Plan / Scope; CI / Static | Required | Required |
-| CI / Regression | Policy skip | Root discovery, transactions, bootstrap barrier, offline shell contracts |
-| Integration / Telemt | Policy skip | Official provenance, baseline/download/staging/runtime and evidence parity |
-| Integration / Lifecycle | Policy skip | Fresh/rollback/account, bootstrap/signals and WEB-link PTY |
-| Integration / Uninstall standard | Policy skip | Full Uninstall with nginx-3x-ui |
-| Integration / Lifecycle includes | Policy skip | Full Uninstall with the generated pinned includes profile |
-| Integration / Nginx | Policy skip | ACME/renewal contracts, real Nginx and pinned 3x-ui profiles, including v2.1.7 with/without Vision (IPv4-only/dual-stack) |
-| System / Ubuntu 26.04 | Policy skip | Existing primary real QEMU suite |
-| System / Ubuntu 24.04 | Policy skip | Existing compatibility real QEMU suite |
-| Architecture / ARM64 | Policy skip | Existing qemu-user checks in a minimal Ubuntu 24.04 image |
-| CI / Required | Plan/Static success; all heavy jobs skipped | Every job successful; missing/skipped/failed/cancelled jobs refuse |
+| Uninstall standard | 9 Direct and 12 standard | 28 standard |
+| Uninstall includes | 5 Direct, 3 standalone, `preserve-legacy-http-includes` and 12 includes | 28 includes |
+| Nginx | Shared ACME, renewal and Nginx tests, then legacy, webroot, v2.1.7 and v2.1.7-ipv4 | Both v2.1.7 no-Vision profiles, includes, includes-ipv4 and the v1.6.2 Nginx case |
 
-All FULL suites start independently after Plan. Both QEMU suites run in parallel;
-Uninstall does not block them. Jobs needing official artifacts independently run
-the existing provenance verifier. Lifecycle, Uninstall standard and Lifecycle
-includes run on independent runners with separate checkouts and temporary state.
-Both Uninstall jobs verify their own official Telemt artifacts and set
-`TWM_TEST_NGINX_FIXTURE` explicitly, selecting one complete pass each without
-the default sequential second pass in `uninstall.sh`. Fresh/Bootstrap/WEB remain
-in Lifecycle; the includes job generates the same hash-checked upstream profile
-before Uninstall. No state is passed between jobs. All three are mandatory
-for FULL and policy-skipped for DOCS_ONLY.
-ARM no longer depends on a completed QEMU job:
-its image keeps the same userspace/loader/qemu-user contract without a boot kernel.
-The GitHub runner remains Ubuntu 24.04; primary Ubuntu 26.04 is a real guest.
+Each Uninstall profile runs all 40 fixture-dependent scenarios, split after
+`failure-D`. The other 18 create their own Nginx tree or copy a fixed fixture
+without reading the selected profile. Their setup, operations and assertions
+are identical across profiles, so FULL runs them once. This covers 98 distinct
+cases from the original 116 executions. All eight full Nginx profiles exercise
+Fresh, idempotence, rollback, ACME and real Nginx. Both scripts still support
+a complete run without part selection.
+
+The two Uninstall part 2 jobs, both Ubuntu jobs and ARM64 each run
+`update_provenance.py` before using its artifacts. No mutable state crosses
+hosted jobs. Separate Ubuntu 24.04 runners host real QEMU/KVM guests in
+parallel. ARM64 uses an independent qemu-user image.
 
 Hosted dependency steps and system/ARM image builds use the same APT helper.
 It logs index refresh, package download and local install separately. Each
@@ -609,11 +619,9 @@ configuration, inherited map include context, install/idempotence, exact owned
 fragment hashes, legacy retention when extension points appear, reverse planning
 and byte-identical neighbor preservation, plus partial/changed/duplicate/misplaced
 refusals. `three-x-ui.sh` adds the pinned include profiles to the existing
-Fresh/rollback/ACME/real-Nginx chain. `Integration / Lifecycle includes` runs the
-unchanged full `uninstall.sh` deletion/certificate/refusal/rollback suite on the
-pinned include profile, independently of the standard Lifecycle runner and
-using separately verified baseline artifacts. Running `uninstall.sh` locally
-without a selector still executes both passes sequentially. The real Nginx test delays activation of the
+Fresh/rollback/ACME/real-Nginx chain. Both includes parts generate the pinned
+profile independently. Running `uninstall.sh` without a selector still executes
+both passes sequentially. The real Nginx test delays activation of the
 owned SNI include for the same verified TLS refusal/reload/acceptance contract as
 legacy. Its origin is a Python fixture; it does not prove real Telegram traffic,
 live ACME issuance or production systemd behavior.
