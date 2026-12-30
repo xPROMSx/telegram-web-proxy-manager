@@ -8,7 +8,7 @@ import sys
 import time
 import uuid
 
-family,work,source,artifacts=sys.argv[1:]
+family,work,source,artifacts,image=sys.argv[1:]
 assert Path('/dev/kvm').is_char_device(), 'KVM device unavailable on runner'
 print('System accelerator: KVM; 2 vCPU; 1536 MiB; no TCG fallback',flush=True)
 work=Path(work); combined=[]; cut_at=None
@@ -17,7 +17,7 @@ for attempt in range(4):
     log=work/f'boot-{family}-{attempt}.log'
     command=['docker','run','--rm','--name',name,'--device=/dev/kvm','--network=none','--cap-drop=ALL','--cap-add=DAC_OVERRIDE',
         '--security-opt=no-new-privileges','-v',str(work)+':/work','-v',source+':/src:ro',
-        '-v',artifacts+':/evidence:ro','twm-boot:'+family,'qemu-system-x86_64','-accel','kvm','-cpu','max',
+        '-v',artifacts+':/evidence:ro',image,'qemu-system-x86_64','-accel','kvm','-cpu','max',
         '-m','1536','-smp','2','-nographic','-no-reboot','-nic','none',
         '-kernel',f'/work/boot-{family}/vmlinuz','-initrd',f'/work/boot-{family}/initrd.img',
         '-drive',f'file=/work/boot-{family}/disk.img,format=raw,if=virtio',

@@ -229,11 +229,41 @@ class ManifestTests(unittest.TestCase):
         self.assertNotEqual(group('pull_request', 100, 101), group('push', None, 100))
         for job in workflow['jobs'].values(): self.assertNotIn('concurrency', job)
 
+    def test_static_checks_both_workflow_extensions_without_git(self):
+        source = (ROOT/'tests/ci_static.sh').read_text()
+        # Run only the invocation after extraction, without downloading tools or recursing.
+        invocation = source.split('tar -xzf', 1)[1].split('\n', 1)[1].split('python3 -m unittest', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflows = root/'.github/workflows'
+            workflows.mkdir(parents=True)
+            lint = root/'actionlint'
+            lint.write_text('#!/bin/bash\necho "$@" >> calls\n'
+                            'for file; do [[ -f $file && $(cat "$file") == valid ]] || exit 1; done\n')
+            lint.chmod(0o755)
+            for names, bad in [(('a.yml',), ''), (('b.yaml',), ''), (('a.yml', 'b.yaml'), ''),
+                               (('a.yml', 'b.yaml'), 'b.yaml'), (('a.yml', 'b.yaml'), 'a.yml')]:
+                with self.subTest(names=names, bad=bad):
+                    for name in names:
+                        (workflows/name).write_text('invalid' if name == bad else 'valid')
+                    calls = root/'calls'
+                    calls.write_text('')
+                    result = subprocess.run(['bash', '-ec', 'directory=$PWD\n' + invocation], cwd=root,
+                                            capture_output=True)
+                    self.assertEqual(result.returncode == 0, not bad)
+                    self.assertEqual(len(calls.read_text().splitlines()), 1)
+                    self.assertCountEqual(calls.read_text().split(), ['.github/workflows/' + n for n in names])
+                for file in workflows.iterdir():
+                    file.unlink()
+
     def test_kvm_preserves_guest_budget_and_container_isolation(self):
         source = (ROOT/'tests/update_boot_host.py').read_text()
         command = next(node.value for node in ast.walk(ast.parse(source))
                        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name)
                        and target.id == 'command' for target in node.targets))
+        qemu = next(i for i, node in enumerate(command.elts)
+                    if isinstance(node, ast.Constant) and node.value == 'qemu-system-x86_64')
+        self.assertEqual(ast.unparse(command.elts[qemu-1]), 'image')
         tokens = [node.value for node in command.elts if isinstance(node, ast.Constant)]
         for option, value in (('-accel', 'kvm'), ('-cpu', 'max'), ('-m', '1536'), ('-smp', '2')):
             self.assertEqual(tokens[tokens.index(option)+1], value)
