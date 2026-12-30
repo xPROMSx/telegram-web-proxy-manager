@@ -26,7 +26,7 @@ for failure in write test reload signal; do
         nginx_test() { [[ $failure != test || ! -e $NGINX_ROOT/conf.d/telemt-web-manager.conf ]]; }
         nginx_reload() { [[ $failure != reload || ! -e $NGINX_ROOT/conf.d/telemt-web-manager.conf ]]; }
         # Called indirectly by the sourced rollback cleanup.
-        # shellcheck disable=SC2317
+        # shellcheck disable=SC2317,SC2329
         systemctl() { return 0; }
         set +e
         (set -Eeuo pipefail; trap cleanup EXIT; trap 'exit 143' TERM; backup_begin; ARMED=1 INSTALLING=1; apply_nginx) >"$sandbox/rollback.log" 2>&1

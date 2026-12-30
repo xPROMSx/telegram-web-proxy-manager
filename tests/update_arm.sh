@@ -5,6 +5,11 @@ cd -- "$(dirname -- "$0")/.."
 artifacts=${TELEMT_UPDATE_ARTIFACTS:?Verified official artifacts required}
 family=${1:-24.04}
 [[ $family == 24.04 || $family == 26.04 ]]
+build_dir=$(mktemp -d)
+trap 'rm -rf -- "$build_dir"' EXIT
+docker build --secret "id=system_ca,src=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}" \
+    --build-arg "UBUNTU_VERSION=$family" -f tests/ci_arm.Dockerfile --iidfile "$build_dir/image-id" .
+image=$(<"$build_dir/image-id")
 # Literal child-shell variables must expand inside the disposable container.
 # shellcheck disable=SC2016
 docker run --rm --network=none --read-only --cap-drop=ALL \
@@ -13,7 +18,7 @@ docker run --rm --network=none --read-only --cap-drop=ALL \
     --tmpfs /tmp:rw,nosuid,nodev,size=64m \
     -v "$PWD:/src:ro" -v "$artifacts/aarch64/candidate:/historical-candidate:ro" \
     -v "$artifacts/fresh-aarch64/candidate:/fresh-candidate:ro" \
-    "twm-boot:$family" bash -c '
+    "$image" bash -c '
 set -Eeuo pipefail
 source /src/telemt-web-manager.sh
 stage=setup

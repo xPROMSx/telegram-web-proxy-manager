@@ -8,8 +8,40 @@ cd -- "$(dirname -- "$0")/.."
 ROOT=$PWD
 # shellcheck source=telemt-web-manager.sh
 source ./telemt-web-manager.sh
+inside=0
+if [[ ${1:-} == --inside ]]; then inside=1; shift; fi
+
+# These two groups build their own Nginx trees and never read the selected
+# fixture. Split their cost between runners, once each across the two profiles.
+common_a=(preserve-direct preserve-dual-direct preserve-split-direct delete-direct delete-similar-direct
+          failure-direct shared-direct shared-archive-direct shared-symlink-direct)
+common_b=(shared-webroot-direct shared-renewal-direct shared-variable-direct runtime-churn-rollback-direct
+          runtime-churn-reload-direct occupied-standalone change-domain-standalone preserve-standalone
+          preserve-legacy-http-includes)
+# Every other scenario exercises both profiles. Only part 2 uses verified ELFs.
+first=(change-domain-webroot preserve-webroot preserve-dual-webroot preserve-legacy-http
+       stopped expired delete delete-failure failure-A failure-B failure-C failure-D)
+second=(failure-groupdel failure-legacy failure-live-uid signal legacy-preserve missing malformed
+        schema vhost site-change site-extra stream unit dropin symlink mount account foreign-state
+        foreign-lineage shared-files lock runtime-churn runtime-churn-legacy runtime-churn-rollback
+        runtime-refusals preserve-generation delete-generation failure-C-generation)
+case "$*" in
+    ''|--includes) scenarios=("${common_a[@]}" "${common_b[@]}" "${first[@]}" "${second[@]}");;
+    '--part 1') scenarios=("${common_a[@]}" "${first[@]}");;
+    '--part 1 --includes') scenarios=("${common_b[@]}" "${first[@]}");;
+    '--part 2'|'--part 2 --includes') scenarios=("${second[@]}");;
+    *) die 'Usage: uninstall.sh [--part 1|2] [--includes]';;
+esac
+select_fixture() {
+    if [[ $* == *--includes ]]; then
+        python3 tests/three_x_ui.py "$sandbox/includes" --script x-ui-latest.sh --profile includes
+        TWM_TEST_NGINX_FIXTURE="$sandbox/includes"
+    elif (( $# )); then
+        TWM_TEST_NGINX_FIXTURE=tests/fixtures/nginx-3x-ui
+    fi
+}
 (( EUID == 0 )) || die 'Run uninstall fixtures as root'
-if [[ ${1:-} != --inside ]]; then exec unshare --mount --propagation private bash "$0" --inside; fi
+if (( ! inside )); then exec unshare --mount --propagation private bash "$0" --inside "$@"; fi
 sandbox=$(mktemp -d)
 finish_fixture() {
     local result=$?
@@ -24,6 +56,7 @@ finish_fixture() {
     exit "$result"
 }
 trap finish_fixture EXIT
+select_fixture "$@"
 openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=proxy.example.com \
     -addext subjectAltName=DNS:proxy.example.com -keyout "$sandbox/key" -out "$sandbox/cert" >/dev/null 2>&1
 mkdir "$sandbox/tools"
@@ -264,12 +297,7 @@ runtime_refusals() {
         printf 'ok - runtime %s refusal: no deletion; DATA/static/Nginx/account/certificate intact; prior service restored\n' "$variation"
     done
 }
-for scenario in preserve-direct preserve-dual-direct preserve-split-direct delete-direct delete-similar-direct failure-direct \
-    shared-direct shared-archive-direct shared-symlink-direct shared-webroot-direct shared-renewal-direct shared-variable-direct \
-    runtime-churn-rollback-direct runtime-churn-reload-direct \
-    occupied-standalone change-domain-standalone change-domain-webroot preserve-standalone preserve-webroot preserve-dual-webroot preserve-legacy-http preserve-legacy-http-includes stopped expired delete delete-failure \
-    failure-A failure-B failure-C failure-D failure-groupdel failure-legacy failure-live-uid signal legacy-preserve missing malformed schema vhost site-change site-extra stream unit dropin symlink mount account foreign-state foreign-lineage shared-files lock \
-    runtime-churn runtime-churn-legacy runtime-churn-rollback runtime-refusals preserve-generation delete-generation failure-C-generation; do
+for scenario in "${scenarios[@]}"; do
     case_dir="$sandbox/$scenario"; mkdir "$case_dir"
     export UNINSTALL_FIXTURE_ROOT=$case_dir FIXTURE_ACCOUNTS="$case_dir/accounts"
     BIN="$case_dir/bin/telemt" CONFIG_DIR="$case_dir/config" CONFIG="$CONFIG_DIR/telemt.toml"
@@ -684,10 +712,7 @@ DOC
     rm -rf "$case_dir"
 done
 
-# The lifecycle CI already supplies root, mount isolation and verified baseline
-# artifacts. Reuse its complete removal/refusal/rollback suite for PR #93 too;
-# the Nginx-only job deliberately runs without those privileges/artifacts.
+# With no selector, preserve both complete sequential passes.
 if [[ -z ${TWM_TEST_NGINX_FIXTURE:-} ]]; then
-    python3 tests/three_x_ui.py "$sandbox/includes" --script x-ui-latest.sh --profile includes
-    TWM_TEST_NGINX_FIXTURE="$sandbox/includes" bash "$0" --inside
+    bash "$0" --inside --includes
 fi

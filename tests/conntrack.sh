@@ -2,6 +2,9 @@
 # Capture actual Noble nf_tables stderr in a disposable network namespace.
 set -Eeuo pipefail
 cd -- "$(dirname -- "$0")/.."
+command -v conntrack
+systemd-path search-binaries-default
+env -i PATH="$(systemd-path search-binaries-default)" conntrack --version
 test_dir=$(mktemp -d)
 trap 'rm -rf -- "$test_dir"' EXIT
 iptables-nft --version >"$test_dir/backend"

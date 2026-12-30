@@ -6,8 +6,12 @@ from pathlib import Path
 import re
 import subprocess
 
-HEAVY = ('regression', 'telemt', 'lifecycle', 'uninstall_standard', 'lifecycle_includes', 'nginx', 'system26', 'system24', 'arm')
-REQUIRED = ('scope', 'identity', 'static', *HEAVY)
+FAST = ('static', 'regression')
+SYSTEM = {'system26': '26.04', 'system24': '24.04'}
+FULL_ONLY = ('uninstall_standard_1', 'uninstall_includes_1', 'nginx_1', 'nginx_2',
+             'lifecycle', 'telemt', 'uninstall_standard_2', 'uninstall_includes_2',
+             *SYSTEM, 'arm')
+REQUIRED = ('scope', 'identity', *FAST, *FULL_ONLY)
 READMES = {'README.md', 'README.en.md', 'README.ru.md', 'README_AR.md',
            'README_ES.md', 'README_FA.md', 'README_TR.md', 'README_ZH_CN.md'}
 
@@ -16,10 +20,29 @@ def paths_plan(paths):
     return bool(paths) and all(p in READMES or p.startswith('docs/') for p in paths)
 
 
-def classify(base, head, event, repository='.'):
-    full = dict(mode='FULL', docs_only=False, full=True)
+def mode_for(paths, event):
+    if not paths:
+        return 'FULL'
+    if paths_plan(paths):
+        return 'DOCS_ONLY'
+    for path in paths:
+        if (paths_plan([path]) or path in ('install.sh', 'telemt-web-manager.sh', 'lib/safety.py')
+                or path.startswith(('assets/cover-sites-v0.3/', 'assets/fake-sites/'))
+                or (re.fullmatch(r'tests/test_\w+\.py', path) and not path.startswith('tests/test_ci'))):
+            continue
+        if event == 'push' and (path.startswith(('tests/', '.github/workflows/')) or
+                                path in ('AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'tools/ci.py')):
+            continue
+        return 'FULL'
+    return 'FAST'
+
+
+def classify(base, head, event, repository='.', internal=False, branch=''):
+    full = dict(mode='FULL')
     if event not in ('pull_request', 'push'):
         return full | dict(reason='unknown event')
+    if event == 'pull_request' and (not internal or not branch or branch.startswith('full/')):
+        return full | dict(reason='external, unspecified or explicit full branch')
     if any(not re.fullmatch(r'[0-9a-f]{40}', sha or '') or sha == '0' * 40 for sha in (base, head)):
         return full | dict(reason='missing or invalid revision')
     try:
@@ -29,47 +52,50 @@ def classify(base, head, event, repository='.'):
             if found.decode().strip() != sha:
                 return full | dict(reason='revision identity differs')
         raw = subprocess.check_output(['git', 'diff', '--no-ext-diff', '--no-textconv',
-                                       '--no-renames', '--name-only', '-z', base, head, '--'],
+                                       '--no-renames', '--raw', '--no-abbrev', '-z', base, head, '--'],
                                       cwd=repository, stderr=subprocess.DEVNULL, timeout=30)
-        paths = raw.decode('utf-8').split('\0')
-        if paths[-1] != '':
-            return full | dict(reason='invalid diff output')
-        docs = paths_plan(paths[:-1])
-        return dict(mode='DOCS_ONLY' if docs else 'FULL', docs_only=docs, full=not docs,
-                    reason='documentation paths only' if docs else 'runtime/unknown path or empty diff')
+        fields = raw.decode('utf-8').split('\0')
+        if fields.pop() or not fields or len(fields) % 2:
+            return full | dict(reason='invalid or empty diff')
+        paths = []
+        for metadata, path in zip(fields[::2], fields[1::2]):
+            match = re.fullmatch(r':([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} [ADM]', metadata)
+            if not path or not match:
+                return full | dict(reason='invalid diff entry')
+            if paths_plan([path]) and set(match.groups()) - {'000000', '100644'}:
+                return full | dict(reason='non-regular or executable documentation')
+            paths.append(path)
+        return dict(mode=mode_for(paths, event))
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return full | dict(reason='diff unavailable')
 
 
 def gate(mode, needs):
-    if mode not in ('DOCS_ONLY', 'FULL') or not isinstance(needs, dict) or set(needs) != set(REQUIRED):
+    skipped = {'FULL': (), 'FAST': FULL_ONLY, 'DOCS_ONLY': ('regression', *FULL_ONLY)}
+    if mode not in skipped or not isinstance(needs, dict) or set(needs) != set(REQUIRED):
         return False
     return all(isinstance(needs[job], dict) and needs[job].get('result') ==
-               ('skipped' if mode == 'DOCS_ONLY' and job in HEAVY else 'success') for job in REQUIRED)
+               ('skipped' if job in skipped[mode] else 'success') for job in REQUIRED)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    sub = parser.add_subparsers(dest='operation', required=True)
-    plan = sub.add_parser('classify')
-    plan.add_argument('--base', default='')
-    plan.add_argument('--head', default='')
-    plan.add_argument('--event', default='')
-    sub.add_parser('gate')
+    parser.add_argument('operation', choices=('classify', 'gate'))
     args = parser.parse_args()
+    result = classify(os.getenv('CI_BASE'), os.getenv('CI_HEAD'), os.getenv('CI_EVENT'),
+                      internal=os.getenv('CI_INTERNAL') == 'true', branch=os.getenv('CI_BRANCH'))
     if args.operation == 'gate':
         try:
-            accepted = gate(os.environ.get('CI_MODE'), json.loads(os.environ.get('CI_NEEDS', '')))
+            mode = os.getenv('CI_MODE')
+            accepted = mode == result['mode'] and gate(mode, json.loads(os.environ.get('CI_NEEDS', '')))
         except (ValueError, TypeError):
             accepted = False
         print('CI / Required: ' + ('PASS' if accepted else 'FAIL'))
         raise SystemExit(0 if accepted else 1)
-    result = classify(args.base, args.head, args.event)
     print(json.dumps(result, sort_keys=True))
     if os.environ.get('GITHUB_OUTPUT'):
         with Path(os.environ['GITHUB_OUTPUT']).open('a') as output:
-            for key in ('mode', 'docs_only', 'full'):
-                output.write(f'{key}={str(result[key]).lower() if isinstance(result[key], bool) else result[key]}\n')
+            output.write(f"mode={result['mode']}\n")
 
 
 if __name__ == '__main__':

@@ -30,7 +30,7 @@ class PlanTests(unittest.TestCase):
             with self.subTest(paths=paths): self.assertTrue(ci_plan.paths_plan(paths))
         self.assertTrue(ci_plan.paths_plan(readmes + ['docs/OPERATIONS.md', 'docs/CI-COVERAGE.md']))
 
-    def test_every_other_or_empty_path_is_full(self):
+    def test_every_other_or_empty_path_is_not_docs(self):
         for path in ('install.sh', 'telemt-web-manager.sh', 'lib/safety.py', 'tests/test_ci.py',
                      '.github/workflows/checks.yml', 'assets/fake-sites/cover.css', 'LICENSE',
                      'unknown', 'docs-other/file.md', 'README_DE.md', 'README.en.md.bak',
@@ -51,16 +51,59 @@ class PlanTests(unittest.TestCase):
             base = git('rev-parse', 'HEAD')
             (root/'README.md').write_text('second'); git('commit', '-am', 'docs')
             head = git('rev-parse', 'HEAD')
-            self.assertEqual(ci_plan.classify(base, head, 'pull_request', root)['mode'], 'DOCS_ONLY')
+            self.assertEqual(ci_plan.classify(base, head, 'pull_request', root, True, 'docs')['mode'], 'DOCS_ONLY')
             for name in ('README_AR.md', 'README_ZH_CN.md'):
                 (root/name).write_text('translated documentation')
             git('add', '.'); git('commit', '-m', 'translations')
-            self.assertEqual(ci_plan.classify(base, git('rev-parse', 'HEAD'), 'pull_request', root)['mode'], 'DOCS_ONLY')
+            self.assertEqual(ci_plan.classify(base, git('rev-parse', 'HEAD'), 'pull_request', root, True, 'docs')['mode'], 'DOCS_ONLY')
             (root/'runtime.sh').write_text('runtime'); git('add', '.'); git('commit', '-m', 'runtime')
             base = git('rev-parse', 'HEAD')
             (root/'docs').mkdir(); (root/'runtime.sh').rename(root/'docs/moved.md')
             git('add', '-A'); git('commit', '-m', 'rename')
             self.assertEqual(ci_plan.classify(base, git('rev-parse', 'HEAD'), 'push', root)['mode'], 'FULL')
+
+    def test_real_event_policy_and_gate_rechecks_wrong_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, stderr=subprocess.DEVNULL).decode().strip()
+            git('init')
+            git('config', 'user.email', 'ci@example.invalid')
+            git('config', 'user.name', 'CI')
+            git('commit', '--allow-empty', '-m', 'base')
+            base = git('rev-parse', 'HEAD')
+            for path, expected, push in (
+                    ('docs/guide.md', 'DOCS_ONLY', 'DOCS_ONLY'),
+                    ('lib/safety.py', 'FAST', 'FAST'),
+                    ('tests/test_safety.py', 'FAST', 'FAST'),
+                    ('tests/test_ci.py', 'FULL', 'FAST'),
+                    ('tests/uninstall.sh', 'FULL', 'FAST'),
+                    ('.github/workflows/checks.yml', 'FULL', 'FAST'),
+                    ('AGENTS.md', 'FULL', 'FAST'),
+                    ('unknown', 'FULL', 'FULL')):
+                file = root/path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text('test')
+                git('add', '.')
+                git('commit', '-m', path)
+                head = git('rev-parse', 'HEAD')
+                with self.subTest(path=path):
+                    for internal, branch, mode in ((True, 'fix/1', expected), (True, 'full/1', 'FULL'),
+                                                   (False, 'fix/1', 'FULL'), (True, '', 'FULL')):
+                        self.assertEqual(ci_plan.classify(base, head, 'pull_request', root, internal, branch)['mode'], mode)
+                    self.assertEqual(ci_plan.classify(base, head, 'push', root)['mode'], push)
+                    self.assertEqual(ci_plan.classify(head, head, 'push', root)['mode'], 'FULL')
+                base = head
+            (root/'docs/guide.md').chmod(0o755)
+            git('commit', '-am', 'executable')
+            head = git('rev-parse', 'HEAD')
+            self.assertEqual(ci_plan.classify(base, head, 'push', root)['mode'], 'FULL')
+            needs = {j: {'result': 'skipped' if j in ci_plan.FULL_ONLY else 'success'} for j in ci_plan.REQUIRED}
+            env = dict(os.environ, CI_MODE='FAST', CI_NEEDS=json.dumps(needs),
+                       CI_EVENT='push', CI_BASE=base, CI_HEAD=head)
+            result = subprocess.run(['python3', str(ROOT/'tests/ci_plan.py'), 'gate'], cwd=root,
+                                    env=env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
 
     def test_uncertainty_never_selects_docs(self):
         for base, head, event in (('', 'a'*40, 'push'), ('0'*40, 'a'*40, 'push'),
@@ -68,43 +111,33 @@ class PlanTests(unittest.TestCase):
                                   ('a'*40, 'b'*40, 'unknown')):
             self.assertEqual(ci_plan.classify(base, head, event)['mode'], 'FULL')
         with patch.object(subprocess, 'check_output', side_effect=subprocess.CalledProcessError(1, 'git')):
-            self.assertEqual(ci_plan.classify('a'*40, 'b'*40, 'pull_request')['mode'], 'FULL')
+            self.assertEqual(ci_plan.classify('a'*40, 'b'*40, 'pull_request', '.', True, 'fix/1')['mode'], 'FULL')
 
-    def test_docs_and_full_gate_success(self):
-        for mode in ('DOCS_ONLY', 'FULL'):
-            needs = {j: {'result': 'skipped' if mode == 'DOCS_ONLY' and j in ci_plan.HEAVY else 'success'}
-                     for j in ci_plan.REQUIRED}
-            self.assertTrue(ci_plan.gate(mode, needs))
+        for raw in (b'', b'\0', b'bad\0docs/a.md\0', b'bad\0docs/a.md', b'\xff'):
+            with patch.object(subprocess, 'check_output', side_effect=[b'a'*40, b'b'*40, raw]):
+                self.assertEqual(ci_plan.classify('a'*40, 'b'*40, 'push')['mode'], 'FULL')
+        self.assertEqual(ci_plan.mode_for(['README.md', 'install.sh'], 'pull_request'), 'FAST')
+        self.assertEqual(ci_plan.mode_for(['README.md', 'unknown'], 'push'), 'FULL')
 
-    def test_lifecycle_and_both_uninstall_jobs_are_mandatory_and_docs_only_skippable(self):
-        for job in ('lifecycle', 'uninstall_standard', 'lifecycle_includes'):
-            self.assertIn(job, ci_plan.HEAVY)
-            needs = {name: {'result': 'success'} for name in ci_plan.REQUIRED}
-            for result in ('failure', 'cancelled', 'skipped'):
-                needs[job]['result'] = result
-                with self.subTest(job=job, result=result):
-                    self.assertFalse(ci_plan.gate('FULL', needs))
-            del needs[job]
-            self.assertFalse(ci_plan.gate('FULL', needs))
-        docs = {name: {'result': 'skipped' if name in ci_plan.HEAVY else 'success'}
-                for name in ci_plan.REQUIRED}
-        self.assertTrue(ci_plan.gate('DOCS_ONLY', docs))
-
-    def test_every_required_full_failure_cancel_skip_or_missing_fails(self):
-        healthy = {j: {'result': 'success'} for j in ci_plan.REQUIRED}
-        for job in ci_plan.REQUIRED:
-            for result in ('failure', 'cancelled', 'skipped', '', None):
-                needs = copy.deepcopy(healthy); needs[job]['result'] = result
-                with self.subTest(job=job, result=result): self.assertFalse(ci_plan.gate('FULL', needs))
-            needs = copy.deepcopy(healthy); del needs[job]
-            self.assertFalse(ci_plan.gate('FULL', needs))
-
-    def test_docs_gate_requires_policy_skips_and_real_static_success(self):
-        needs = {j: {'result': 'skipped' if j in ci_plan.HEAVY else 'success'} for j in ci_plan.REQUIRED}
-        for job in ci_plan.REQUIRED:
-            wrong = copy.deepcopy(needs); wrong[job]['result'] = 'success' if job in ci_plan.HEAVY else 'skipped'
-            self.assertFalse(ci_plan.gate('DOCS_ONLY', wrong))
-        self.assertFalse(ci_plan.gate(None, needs)); self.assertFalse(ci_plan.gate('FULL', []))
+    def test_exact_gate_for_every_mode_and_independent_part(self):
+        parts = {'uninstall_standard_1', 'uninstall_standard_2', 'uninstall_includes_1',
+                 'uninstall_includes_2', 'nginx_1', 'nginx_2', 'system24', 'system26',
+                 'telemt', 'lifecycle', 'arm'}
+        for mode, skipped in [('FULL', set()), ('FAST', parts), ('DOCS_ONLY', parts | {'regression'})]:
+            healthy = {j: {'result': 'skipped' if j in skipped else 'success'}
+                       for j in parts | {'scope', 'identity', 'static', 'regression'}}
+            self.assertTrue(ci_plan.gate(mode, healthy))
+            self.assertFalse(ci_plan.gate(mode, dict(healthy, unknown={'result': 'success'})))
+            for job in healthy:
+                for result in ('failure', 'cancelled', 'skipped', 'success', '', None):
+                    if result != healthy[job]['result']:
+                        with self.subTest(mode=mode, job=job, result=result):
+                            self.assertFalse(ci_plan.gate(mode, healthy | {job: {'result': result}}))
+                needs = healthy.copy()
+                del needs[job]
+                self.assertFalse(ci_plan.gate(mode, needs))
+        self.assertFalse(ci_plan.gate(None, healthy))
+        self.assertFalse(ci_plan.gate('FULL', []))
 
     def test_gate_command_exit_status_is_fail_closed(self):
         for raw, mode in (('{', 'FULL'), ('{}', 'FULL'), ('{}', 'DOCS_ONLY'), ('{}', 'unknown')):
@@ -119,6 +152,8 @@ class ManifestTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         shutil.copytree(ROOT/'tests', self.root/'tests', ignore=shutil.ignore_patterns('__pycache__'))
+        (self.root/'tools').mkdir()
+        shutil.copyfile(ROOT/'tools/ci.py', self.root/'tools/ci.py')
         (self.root/'.github/workflows').mkdir(parents=True)
         shutil.copyfile(ROOT/'.github/workflows/checks.yml', self.root/'.github/workflows/checks.yml')
 
@@ -128,7 +163,7 @@ class ManifestTests(unittest.TestCase):
     def test_split_lifecycle_cannot_omit_a_profile(self):
         path = self.root/'.github/workflows/checks.yml'
         original = yaml.safe_load(path.read_text())
-        for job in ('lifecycle_includes', 'uninstall_standard'):
+        for job in ('uninstall_includes_1', 'uninstall_standard_2'):
             for defect in ('missing-job', 'serial', 'inside-lifecycle'):
                 value = copy.deepcopy(original)
                 target = value['jobs'][job]
@@ -138,6 +173,44 @@ class ManifestTests(unittest.TestCase):
                 path.write_text(yaml.safe_dump(value))
                 with self.subTest(job=job, defect=defect), self.assertRaises((AssertionError, KeyError)):
                     ci_manifest.check(self.root)
+
+    def test_manifest_cannot_lose_or_duplicate_a_part(self):
+        path = self.root/'tests/suites.json'
+        original = json.loads(path.read_text())
+        for defect in ('lost', 'duplicate', 'wrong-command'):
+            entries = copy.deepcopy(original['entrypoints'])
+            target = next(e for e in entries if e['job'] == 'nginx_2')
+            if defect == 'lost':
+                entries.remove(target)
+            elif defect == 'duplicate':
+                entries.append(target)
+            else:
+                target['command'] = 'echo ignored'
+            path.write_text(json.dumps(dict(original, entrypoints=entries)))
+            with self.subTest(defect=defect), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
+
+    def test_matching_workflow_and_manifest_cannot_silently_drop_coverage(self):
+        path = self.root/'.github/workflows/checks.yml'
+        meta = self.root/'tests/suites.json'
+        workflow = yaml.safe_load(path.read_text())
+        manifest = json.loads(meta.read_text())
+        for token, replacement in [('bash tests/fresh.sh', 'bash tests/fresh.sh || true'),
+                                   ('bash tests/three-x-ui.sh --part 2', 'bash tests/three-x-ui.sh --part 1'),
+                                   ('bash tests/update_boot.sh 24.04', 'bash tests/update_boot.sh 26.04')]:
+            path.write_text(yaml.safe_dump(workflow).replace(token, replacement))
+            meta.write_text(json.dumps(manifest).replace(token, replacement))
+            with self.subTest(token=token), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
+        for job, command in [('arm', 'update_provenance.py'), ('telemt', 'pinned.sh --versions')]:
+            value = copy.deepcopy(workflow)
+            steps = value['jobs'][job]['steps']
+            steps[:] = [s for s in steps if command not in s.get('run', '')]
+            entries = [e for e in manifest['entrypoints'] if e['job'] != job or command not in e['command']]
+            path.write_text(yaml.safe_dump(value))
+            meta.write_text(json.dumps(dict(manifest, entrypoints=entries)))
+            with self.subTest(command=command), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
 
     def test_concurrency_cancels_only_older_runs_of_the_same_pr(self):
         workflow = yaml.safe_load((ROOT/'.github/workflows/checks.yml').read_text())
@@ -156,11 +229,41 @@ class ManifestTests(unittest.TestCase):
         self.assertNotEqual(group('pull_request', 100, 101), group('push', None, 100))
         for job in workflow['jobs'].values(): self.assertNotIn('concurrency', job)
 
+    def test_static_checks_both_workflow_extensions_without_git(self):
+        source = (ROOT/'tests/ci_static.sh').read_text()
+        # Run only the invocation after extraction, without downloading tools or recursing.
+        invocation = source.split('tar -xzf', 1)[1].split('\n', 1)[1].split('python3 -m unittest', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workflows = root/'.github/workflows'
+            workflows.mkdir(parents=True)
+            lint = root/'actionlint'
+            lint.write_text('#!/bin/bash\necho "$@" >> calls\n'
+                            'for file; do [[ -f $file && $(cat "$file") == valid ]] || exit 1; done\n')
+            lint.chmod(0o755)
+            for names, bad in [(('a.yml',), ''), (('b.yaml',), ''), (('a.yml', 'b.yaml'), ''),
+                               (('a.yml', 'b.yaml'), 'b.yaml'), (('a.yml', 'b.yaml'), 'a.yml')]:
+                with self.subTest(names=names, bad=bad):
+                    for name in names:
+                        (workflows/name).write_text('invalid' if name == bad else 'valid')
+                    calls = root/'calls'
+                    calls.write_text('')
+                    result = subprocess.run(['bash', '-ec', 'directory=$PWD\n' + invocation], cwd=root,
+                                            capture_output=True)
+                    self.assertEqual(result.returncode == 0, not bad)
+                    self.assertEqual(len(calls.read_text().splitlines()), 1)
+                    self.assertCountEqual(calls.read_text().split(), ['.github/workflows/' + n for n in names])
+                for file in workflows.iterdir():
+                    file.unlink()
+
     def test_kvm_preserves_guest_budget_and_container_isolation(self):
         source = (ROOT/'tests/update_boot_host.py').read_text()
         command = next(node.value for node in ast.walk(ast.parse(source))
                        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name)
                        and target.id == 'command' for target in node.targets))
+        qemu = next(i for i, node in enumerate(command.elts)
+                    if isinstance(node, ast.Constant) and node.value == 'qemu-system-x86_64')
+        self.assertEqual(ast.unparse(command.elts[qemu-1]), 'image')
         tokens = [node.value for node in command.elts if isinstance(node, ast.Constant)]
         for option, value in (('-accel', 'kvm'), ('-cpu', 'max'), ('-m', '1536'), ('-smp', '2')):
             self.assertEqual(tokens[tokens.index(option)+1], value)
@@ -203,6 +306,27 @@ class ManifestTests(unittest.TestCase):
     def test_broken_discovery_refused(self):
         path = self.root/'tests/run.sh'; path.write_text(path.read_text().replace("'test_*.py'", "'test_safety.py'"))
         with self.assertRaises(AssertionError): ci_manifest.check(self.root)
+
+    def test_commented_discovery_in_either_suite_refused(self):
+        for script in ('run.sh', 'ci_static.sh'):
+            path = self.root/'tests'/script
+            original = path.read_text()
+            path.write_text(original.replace('python3 -m unittest', '# python3 -m unittest'))
+            with self.subTest(script=script), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
+            path.write_text(original)
+
+    def test_identity_event_cannot_be_overridden(self):
+        path = self.root/'.github/workflows/checks.yml'
+        original = yaml.safe_load(path.read_text())
+        for level in ('job', 'step'):
+            workflow = copy.deepcopy(original)
+            job = workflow['jobs']['identity']
+            target = job if level == 'job' else job['steps'][-1]
+            target['env'] = {'CI_EVENT': 'push'}
+            path.write_text(yaml.safe_dump(workflow))
+            with self.subTest(level=level), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
 
     def test_gate_omission_or_optimistic_job_condition_refused(self):
         path = self.root/'.github/workflows/checks.yml'; original = yaml.safe_load(path.read_text())

@@ -9,12 +9,17 @@
     {
       "path": "tests/ci_plan.py",
       "job": "scope",
-      "command": "python3 tests/ci_plan.py classify --base \"$CI_BASE\" --head \"$CI_HEAD\" --event \"$CI_EVENT\""
+      "command": "python3 tests/ci_plan.py classify"
     },
     {
       "path": "tests/ci_git_identity.py",
       "job": "identity",
       "command": "python3 tests/ci_git_identity.py --base \"$CI_BASE\" --head \"$CI_HEAD\" --event \"$CI_EVENT\""
+    },
+    {
+      "path": "tests/ci_static.sh",
+      "job": "static",
+      "command": "bash tests/ci_static.sh"
     },
     {
       "path": "tests/ci_manifest.py",
@@ -67,11 +72,6 @@
       "command": "sudo env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_bootstrap.py"
     },
     {
-      "path": "tests/update_provenance.py",
-      "job": "telemt",
-      "command": "sudo --preserve-env=TELEMT_TEST_GITHUB_TOKEN env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_provenance.py \"$TELEMT_UPDATE_ARTIFACTS\""
-    },
-    {
       "path": "tests/download.sh",
       "job": "telemt",
       "command": "bash tests/download.sh"
@@ -107,11 +107,6 @@
       "command": "bash tests/conntrack.sh"
     },
     {
-      "path": "tests/update_provenance.py",
-      "job": "lifecycle",
-      "command": "sudo --preserve-env=TELEMT_TEST_GITHUB_TOKEN env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_provenance.py \"$TELEMT_UPDATE_ARTIFACTS\""
-    },
-    {
       "path": "tests/fresh.sh",
       "job": "lifecycle",
       "command": "bash tests/fresh.sh"
@@ -137,44 +132,59 @@
       "command": "sudo python3 tests/web_link_fixture.py"
     },
     {
+      "path": "tests/uninstall.sh",
+      "job": "uninstall_standard_1",
+      "command": "sudo env PYTHONDONTWRITEBYTECODE=1 bash tests/uninstall.sh --part 1"
+    },
+    {
       "path": "tests/update_provenance.py",
-      "job": "uninstall_standard",
+      "job": "uninstall_standard_2",
       "command": "sudo --preserve-env=TELEMT_TEST_GITHUB_TOKEN env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_provenance.py \"$TELEMT_UPDATE_ARTIFACTS\""
     },
     {
       "path": "tests/uninstall.sh",
-      "job": "uninstall_standard",
-      "command": "sudo env TWM_TEST_NGINX_FIXTURE=tests/fixtures/nginx-3x-ui TELEMT_UPDATE_ARTIFACTS=\"$TELEMT_UPDATE_ARTIFACTS\" PYTHONDONTWRITEBYTECODE=1 bash tests/uninstall.sh"
+      "job": "uninstall_standard_2",
+      "command": "sudo env PYTHONDONTWRITEBYTECODE=1 TELEMT_UPDATE_ARTIFACTS=\"$TELEMT_UPDATE_ARTIFACTS\" bash tests/uninstall.sh --part 2"
+    },
+    {
+      "path": "tests/uninstall.sh",
+      "job": "uninstall_includes_1",
+      "command": "sudo env PYTHONDONTWRITEBYTECODE=1 bash tests/uninstall.sh --part 1 --includes"
     },
     {
       "path": "tests/update_provenance.py",
-      "job": "lifecycle_includes",
+      "job": "uninstall_includes_2",
       "command": "sudo --preserve-env=TELEMT_TEST_GITHUB_TOKEN env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_provenance.py \"$TELEMT_UPDATE_ARTIFACTS\""
     },
     {
       "path": "tests/uninstall.sh",
-      "job": "lifecycle_includes",
-      "command": "sudo env TWM_TEST_NGINX_FIXTURE=\"$TWM_TEST_NGINX_FIXTURE\" TELEMT_UPDATE_ARTIFACTS=\"$TELEMT_UPDATE_ARTIFACTS\" PYTHONDONTWRITEBYTECODE=1 bash tests/uninstall.sh"
+      "job": "uninstall_includes_2",
+      "command": "sudo env PYTHONDONTWRITEBYTECODE=1 TELEMT_UPDATE_ARTIFACTS=\"$TELEMT_UPDATE_ARTIFACTS\" bash tests/uninstall.sh --part 2 --includes"
     },
     {
       "path": "tests/acme.sh",
-      "job": "nginx",
+      "job": "nginx_1",
       "command": "bash tests/acme.sh"
     },
     {
       "path": "tests/renewal.sh",
-      "job": "nginx",
+      "job": "nginx_1",
       "command": "sudo bash tests/renewal.sh"
     },
     {
       "path": "tests/nginx.sh",
-      "job": "nginx",
+      "job": "nginx_1",
       "command": "bash tests/nginx.sh"
     },
     {
       "path": "tests/three-x-ui.sh",
-      "job": "nginx",
-      "command": "bash tests/three-x-ui.sh"
+      "job": "nginx_1",
+      "command": "bash tests/three-x-ui.sh --part 1"
+    },
+    {
+      "path": "tests/three-x-ui.sh",
+      "job": "nginx_2",
+      "command": "bash tests/three-x-ui.sh --part 2"
     },
     {
       "path": "tests/update_provenance.py",
@@ -290,8 +300,8 @@
     },
     {
       "path": "tests/three_x_ui.py",
-      "called_by": "lifecycle_includes",
-      "reference": "python3 tests/three_x_ui.py \"$fixture\" --script x-ui-latest.sh --profile includes"
+      "called_by": "tests/uninstall.sh",
+      "reference": "python3 tests/three_x_ui.py \"$sandbox/includes\" --script x-ui-latest.sh --profile includes"
     }
   ],
   "builds": [
@@ -307,8 +317,13 @@
     },
     {
       "path": "tests/ci_arm.Dockerfile",
-      "called_by": "arm",
+      "called_by": "tests/update_arm.sh",
       "reference": "-f tests/ci_arm.Dockerfile"
+    },
+    {
+      "path": "tests/ci_local.Dockerfile",
+      "called_by": "tools/ci.py",
+      "reference": "'-f', 'tests/ci_local.Dockerfile'"
     }
   ],
   "fixtures": [

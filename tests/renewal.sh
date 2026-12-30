@@ -46,9 +46,10 @@ for fixture_sockets in 'LISTEN 0 128 127.0.0.1:80 0.0.0.0:*' 'LISTEN 0 128 0.0.0
     done
 done
 fixture_sockets=''
+# The sourced renewal contract calls this override through assert_rejected.
+# shellcheck disable=SC2329
 ss() { return 1; }
 assert_rejected 'socket inspection failure' certificate_renewal_contract
-ss() { [[ $* == '-H -ltn sport = :80' ]]; printf '%s' "$fixture_sockets"; }
 # Real planner/state validation: webroot must allow the Nginx port-80 listener.
 cp -r tests/fixtures/nginx-3x-ui "$NGINX_ROOT"
 mkdir -p "$NGINX_ROOT/conf.d" "$ACME_ROOT/.well-known/acme-challenge"

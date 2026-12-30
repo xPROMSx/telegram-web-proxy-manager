@@ -674,31 +674,36 @@ the process before persistence completes.
 
 ## Tests
 
+Run trusted commits from a clean Linux amd64 checkout. The local runner needs
+Git, Python 3 with PyYAML, Bash, `apt-config`, CA certificates, network access
+and Docker with BuildKit. Docker must support the required namespaces and
+device access. FULL requires working KVM inside Docker for both Ubuntu guests.
+
 ```bash
-for file in install.sh telemt-web-manager.sh tests/*.sh; do bash -n "$file"; done
-shellcheck -x install.sh telemt-web-manager.sh tests/*.sh
-bash tests/run.sh
-bash tests/fresh.sh
-bash tests/fresh-rollback.sh # late journal failure, ACME preservation/retry, partial failures
-sudo python3 tests/web_link_fixture.py # Root-owned private link, real PTY; mocked Install lifecycle
-sudo bash tests/fresh-account.sh # disposable runner only: real account/runtime cleanup
-bash tests/preflight.sh # Missing conntrack/account tools before transaction dispatch
-bash tests/download.sh   # Real pinned download; mocked bad-digest/URL/version negatives
-bash tests/contracts.sh  # Strict config, writable paths, unit
-bash tests/locks.sh      # Shared/exclusive races, unsafe lock paths
-bash tests/acme.sh       # Certbot mocks, refusal, rollback, renewal/idempotence
-sudo bash tests/renewal.sh # Root-owned hook, standalone sockets, scheduler visibility
-bash tests/pinned.sh     # Official pin metadata, both asset digests
-bash tests/upstream.sh   # Real pinned binary config healthcheck; no process startup
-bash tests/staging.sh    # Real config healthcheck; lifecycle/path/journal transport mocked
-sudo bash tests/runtime.sh # Disposable runner: actual Telemt, isolated net namespace
-bash tests/pinned.sh --versions # With TELEMT_TEST_EVIDENCE_DIR from all three layers
-bash tests/bootstrap_versions.sh # SemVer, installed parser, cross-major barrier and exact release fixtures
-sudo bash tests/bootstrap.sh # Root-owned isolated bootstrap atomicity/release/TTY fixtures
-bash tests/conntrack.sh  # CI: sudo + isolated namespace, actual Noble nf_tables
-bash tests/nginx.sh      # nginx + libnginx-mod-stream; private ports
-bash tests/three-x-ui.sh  # Internet + Nginx: both full upstream configurations
+python3 tools/ci.py fast          # Static and Regression
+python3 tools/ci.py full          # FAST plus all integration and system jobs
+python3 tools/ci.py nginx_1       # One suite by workflow job ID
 ```
+
+Use the same commands on a backup machine. The runner tests the committed
+HEAD in disposable environments and reuses Docker build layers. Local FULL
+verifies official Telemt artifacts once per run and shares them read-only.
+No personal GitHub token is required. Repeated FULL runs can hit the anonymous
+GitHub API limit. A failure reports the suite, exit status and private log in
+`~/.cache`. Keep these logs off the PR. Fix the cause before rerunning.
+Only the Lifecycle PTY fixture gets a temporary `/run/systemd/system` directory
+for its simulated init facts. Both real systemd checks require KVM.
+
+Choose the verification path before opening a product PR. Scope, commit
+identity and the required gate run on GitHub in both paths.
+
+- For a regular branch, run local FULL and report the SHA, suite results and
+  timings for manual review alongside successful GitHub FAST on that SHA.
+- For cloud Codex or unavailable local system tests, choose a `full/` branch.
+  Run targeted checks on the final commit and open a Draft PR for hosted FULL.
+
+CI changes always require hosted FULL. See [CI modes](CI-COVERAGE.md#ci-jobs-and-scope)
+and [merge requirements](../AGENTS.md#ci-scope).
 
 Fixtures use TEST-NET/example.com, no production credentials. Secrets are generated
 only in temporary environments and never printed. Ubuntu 24.04 CI uses real Nginx

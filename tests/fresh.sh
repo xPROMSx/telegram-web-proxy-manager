@@ -144,7 +144,7 @@ if [[ ${FIXTURE_LINK_UX:-0} == 1 ]]; then
     exit 0
 fi
 # The captured production checker invokes these fixture callbacks indirectly.
-# shellcheck disable=SC2317
+# shellcheck disable=SC2317,SC2329
 if [[ -n ${FIXTURE_HTTPS:-} ]]; then
     # Production orchestration + path checks, controlled HTTPS transport/clock.
     eval "$(declare -f ensure_certificate | sed '1s/ensure_certificate/fixture_ensure_certificate/')"
@@ -214,7 +214,7 @@ if [[ -n ${FIXTURE_FAILURE:-} ]]; then
     AGREE_TOS=1
     ss() { if [[ $* == *'sport = :80'* ]]; then printf 'recognized nginx listener\n'; fi; }
     # Called by the production function captured via declare -f above.
-    # shellcheck disable=SC2317
+    # shellcheck disable=SC2317,SC2329
     certbot() {
         mkdir -p "$CERT_ROOT/renewal" "$CERT_ROOT/live/$DOMAIN" "$CERT_ROOT/archive/$DOMAIN"
         printf '[renewalparams]\nauthenticator = webroot\nwebroot_path = %s,\n' \
@@ -259,7 +259,7 @@ if [[ -n ${FIXTURE_FAILURE:-} ]]; then
         official_recent_logs "$@"
     }
     # Invoked through the production recent_logs function captured above.
-    # shellcheck disable=SC2317
+    # shellcheck disable=SC2317,SC2329
     journalctl() {
         cat "$ROOT/tests/fixtures/journal/telemt-3.5.10-live-warnings.jsonl"
         if [[ $FIXTURE_FAILURE != none ]]; then printf '{"MESSAGE":"ERROR telemt::fixture: controlled late health failure"}\n'; fi

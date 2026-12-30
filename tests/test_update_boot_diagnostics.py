@@ -19,10 +19,11 @@ class BootDiagnosticsTests(unittest.TestCase):
         self.work = self.root / "evidence"
         scripts = self.root / "tests"
         scripts.mkdir()
-        for path in [*TESTS.glob("update_boot*.sh"), TESTS / "ci_apt.sh"]:
+        for path in [*TESTS.glob("update_boot*.sh"), TESTS / "ci_apt.sh", TESTS / "update_arm.sh"]:
             shutil.copy2(path, scripts)
         (scripts / "update_boot_host.py").write_text(
             "from pathlib import Path\nimport sys\n"
+            "print('host image', sys.argv[-1])\n"
             "print('fixture host reached')\n"
             "(Path(sys.argv[2]) / 'boot-26.04' / 'disk.img').touch()\n"
         )
@@ -35,6 +36,14 @@ class BootDiagnosticsTests(unittest.TestCase):
         docker = self.root / "docker"
         docker.write_text(r"""#!/usr/bin/env bash
 set -Eeuo pipefail
+# Model another build replacing the shared tag before any consumer runs.
+for arg in "${@:2}"; do
+    [[ $1 == create || $1 == run ]] || break
+    case "$arg" in
+        twm-boot:*|twm-arm:*) echo "$OTHER_IMAGE" >>"$TRACE" ;;
+        sha256:*) echo "$arg" >>"$TRACE" ;;
+    esac
+done
 case $1 in
     build|export)
         if [[ $1 == build ]]; then
@@ -49,10 +58,15 @@ case $1 in
             printf '::warning::%s No space left on device\n' "$FIXTURE_SECRET" >&2
             exit 42
         fi
-        if [[ $1 == export ]]; then printf 'fixture tar'; fi ;;
+        if [[ $1 == export ]]; then printf 'fixture tar'; exit 0; fi
+        while (( $# )); do
+            if [[ $1 == --iidfile ]]; then echo "$IMAGE" >"$2"; break; fi
+            shift
+        done ;;
     create) printf 'fixture-id\n' ;;
     rm) printf 'fixture-id\n' ;;
     run)
+        if [[ $* == *qemu-aarch64* ]]; then exit 0; fi
         mkdir -p "$TELEMT_UPDATE_BOOT_DIR/boot-26.04"
         printf '%s\n' "$FIXTURE_SECRET" >&2
         if [[ $FAIL_STAGE == docker-prepare ]]; then
@@ -76,7 +90,8 @@ esac
                                 TELEMT_UPDATE_BOOT_DIR=str(self.work),
                                 TELEMT_UPDATE_ARTIFACTS=str(self.root / "artifacts"),
                                 FIXTURE_SECRET=SECRET, APT_CONFIG=str(apt_config),
-                                FIXTURE_MIRRORS=str(self.mirrorlist))
+                                FIXTURE_MIRRORS=str(self.mirrorlist), TRACE=str(self.root/"trace"),
+                                IMAGE="sha256:" + "a"*64, OTHER_IMAGE="sha256:" + "b"*64)
 
     def run_boot(self, fail=""):
         result = subprocess.run(
@@ -87,6 +102,26 @@ esac
         self.assertNotIn(SECRET, output)
         self.assertNotIn("::warning::", output)
         return result.returncode, output
+
+    def test_build_identity_survives_tag_replacement_and_failed_rebuild(self):
+        trace = self.root / "trace"
+        for suite, count in (("boot", 2), ("arm", 1)):
+            for letter, other in (("a", "b"), ("b", "a")):
+                image = "sha256:" + letter*64
+                self.environment.update(IMAGE=image, OTHER_IMAGE="sha256:" + other*64)
+                for failure in ("", "build"):
+                    with self.subTest(suite=suite, image=letter, failure=failure):
+                        trace.write_text("")
+                        if suite == "boot":
+                            code, output = self.run_boot(failure)
+                            self.assertEqual("fixture host reached" in output, not failure)
+                        else:
+                            code = subprocess.run(["bash", "tests/update_arm.sh"], cwd=self.root,
+                                env=dict(self.environment, FAIL_STAGE=failure), capture_output=True).returncode
+                        self.assertEqual(code, 42 if failure else 0)
+                        self.assertEqual(trace.read_text().splitlines(), [] if failure else [image]*count)
+                        if suite == "boot" and not failure:
+                            self.assertIn("host image " + image, output)
 
     def test_success_reaches_host_and_cleans_disk_and_tar(self):
         code, output = self.run_boot()

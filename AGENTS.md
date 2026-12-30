@@ -233,11 +233,10 @@ git diff --check
 These, plus Python syntax and the pinned actionlint, form Static. Full root
 discovery (`python3 -m unittest discover -s tests -p 'test_*.py' -v` plus shell
 contracts) runs through `sudo env PYTHONDONTWRITEBYTECODE=1 bash tests/run.sh` in CI.
-Choose additional relevant suites from `tests/suites.json` and the workflow, which
-is the command source for provenance, lifecycle, Nginx, QEMU and ARM integration
-prerequisites; do not treat mocks as substitutes for required real integration/system
-tests. Use the existing pinned actionlint version/integrity check, not a floating
-download. Register new standalone shell/Python tests, helpers and fixtures in
+Use [the local runner](docs/OPERATIONS.md#tests) for trusted commits and the
+workflow for hosted checks. Keep the same suite commands in both paths.
+Require real integration and system tests where specified and keep the pinned
+actionlint integrity check. Register new standalone tests, helpers and fixtures in
 `tests/suites.json` so `tests/ci_manifest.py` proves a real CI execution path;
 `test_*.py` modules use existing discovery.
 The release-preparation check is `bash tests/bootstrap_versions.sh --release-tag vX.Y.Z`
@@ -261,18 +260,21 @@ approval or publish anything.
 
 ### CI scope
 
-`.github/workflows/checks.yml` runs for PRs and main pushes with exact checkout,
-pinned actions, read-only permissions and no persisted checkout credentials.
-Only the eight existing READMEs (`README.md`, `README.en.md`, `README.ru.md`,
-`README_AR.md`, `README_ES.md`, `README_FA.md`, `README_TR.md`, `README_ZH_CN.md`)
-and `docs/**` select DOCS_ONLY. AGENTS.md, CLAUDE.md, CONTRIBUTING.md and
-unknown/mixed/uncertain paths select FULL. New commits cancel unfinished runs of
-the same PR; unique main-push groups preserve both running and pending main checks.
-Plan, Commit identity and Static are mandatory in both modes. FULL also runs
-Regression, Telemt/Nginx integration, Lifecycle plus independent standard/includes
-Uninstall jobs, parallel Ubuntu 26.04/24.04 QEMU and ARM64. `CI / Required` rejects
-failures, cancellations, missing jobs and unexpected skips. Do not change protected
-job names, scope policy, permissions or checkout to bypass it.
+Follow the [CI modes and coverage](docs/CI-COVERAGE.md#ci-jobs-and-scope).
+Before opening a product PR, confirm that the local machine can complete FULL.
+For cloud work or unavailable local checks, use a `full/` branch and open a
+Draft PR after targeted tests on the final commit. CI infrastructure and policy
+changes always require hosted FULL.
+
+Before merge, require successful GitHub FULL or successful GitHub FAST plus
+local FULL on the same PR HEAD. The owner must review the local SHA, suite
+results and timings manually. FAST alone cannot establish full coverage.
+Recheck after any new commit. Eligible documentation needs only DOCS_ONLY.
+
+Preserve exact checkout, pinned actions, read-only permissions, disabled
+credential persistence and cancellation only within the same PR. Keep
+`CI / Required` protected and reject missing, failed, cancelled or unexpectedly
+skipped jobs, including each part of a split suite.
 
 ### Delivery
 
