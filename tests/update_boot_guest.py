@@ -362,7 +362,9 @@ if [[ $tag == v2.0.0 ]]; then bootstrap_main --no-start --version "$tag"; else b
 ''','offline',str(ROOT/'install.sh'),str(directory),version],60)
         bootstrap('/root/previous','2.0.0')
         cli([*install[:-1],str(ARTIFACTS/'previous/candidate')],900)
-        previous=assert_running('3.5.16')
+        # The published pair ran its own Check above. Candidate route_health
+        # requires the matching candidate shell after the atomic pair swap.
+        previous=s.UpdateEngine()
         assert previous.local_receipt()['manager_version']=='2.0.0'
         controls=previous.immutable()
         canary=layout.data/'upgrade-canary'
@@ -371,6 +373,7 @@ if [[ $tag == v2.0.0 ]]; then bootstrap_main --no-start --version "$tag"; else b
         hashes=[s.update_hash(path) for path in records]
         process=previous.systemd.identity(previous.local_receipt())
         bootstrap(ROOT,s.UPDATE_MANAGER_VERSION)
+        previous=assert_running('3.5.16')
         assert [s.update_hash(path) for path in records]==hashes and previous.immutable()==controls
         assert process==previous.systemd.identity(previous.local_receipt())
         cli(['telegram-web-proxy-manager','--check'],240)
