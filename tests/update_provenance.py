@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify historical 3.5.12/3.5.13 and current Fresh GNU artifacts.
+"""Verify historical 3.5.12/3.5.13/3.5.16 and current Fresh GNU artifacts.
 Artifacts are private outside the checkout. No candidate executes in this step.
 """
 from pathlib import Path
@@ -26,19 +26,19 @@ for arch,digest in EXPECT.items():
     print(f'Official 3.5.13 {arch}: verified signed annotated tag {frozen["tag_object_sha"]} -> {frozen["commit_sha"]}',flush=True)
     print(f'Official {arch} archive SHA256: {digest}; extracted binary: {receipt["binary"]["sha256"]} size={receipt["binary"]["size"]}; schema-1 receipt OK',flush=True)
 print('REAL provenance/download: both architectures; candidate execution deferred to isolation',flush=True)
-# Independently fetch the immutable fresh-Install baseline through the same
-# verified official provenance path. Boot/fresh-generation fixtures use its
-# exact ELF, never a synthetic file blessed by an overridden production hash.
-baseline=s.UpdateReleases.release(policy.http.api('/releases/tags/3.5.12'))|{'version':'3.5.12'}
-directory=root/'baseline-provenance'; directory.mkdir(mode=0o700)
-frozen=policy.freeze(baseline,'x86_64')
-legacy_commit,legacy_pins=s.REVIEWED_BASELINES['3.5.12']
-assert frozen['commit_sha']==legacy_commit and frozen['asset']['sha256']==legacy_pins['x86_64'][0]
-policy.recheck(frozen,require_latest=False)
-binary=policy.download(frozen,directory)
-assert s.update_hash(binary)['sha256']==legacy_pins['x86_64'][1]
-s.update_copy_stream(binary,root/'baseline',0o755)
-print('REAL reviewed 3.5.12 baseline: signed tag, pinned archive SHA256 and exact embedded ELF identity verified',flush=True)
+# Keep the two historical x86_64 inputs independent of the Fresh pin.
+for version, name in (('3.5.12','baseline-provenance'), ('3.5.16','previous')):
+    baseline=s.UpdateReleases.release(policy.http.api('/releases/tags/'+version))|{'version':version}
+    directory=root/name; directory.mkdir(mode=0o700)
+    frozen=policy.freeze(baseline,'x86_64')
+    commit,pins=s.REVIEWED_BASELINES[version]
+    assert frozen['commit_sha']==commit and frozen['asset']['sha256']==pins['x86_64'][0]
+    if version=='3.5.16': assert frozen['asset']['id']==695266457
+    policy.recheck(frozen,require_latest=False)
+    binary=policy.download(frozen,directory)
+    assert s.update_hash(binary)['sha256']==pins['x86_64'][1]
+    if version=='3.5.12': s.update_copy_stream(binary,root/'baseline',0o755)
+    print(f'REAL reviewed {version} baseline: signed tag, pinned archive SHA256 and exact embedded ELF identity verified',flush=True)
 
 # Current Fresh Install artifacts are separate from the historical 3.5.12 ->
 # 3.5.13 update rehearsal, so raising the Fresh pin cannot turn it into downgrade.
@@ -47,7 +47,7 @@ for arch in ('x86_64','aarch64'):
     directory=root/('fresh-'+arch); directory.mkdir(mode=0o700)
     frozen=policy.freeze(fresh,arch)
     assert frozen['commit_sha']==s.BASELINE_COMMIT
-    assert frozen['tag_object_sha']=='210883304cae6a9aed583631634081087baaa4da'
+    assert frozen['tag_object_sha']=='d3ca1696c3c406e5aa74622b1e799add6cd4d2d1'
     assert frozen['asset']['sha256']==s.BASELINE_HASHES[arch][0]
     policy.recheck(frozen,require_latest=False)
     binary=policy.download(frozen,directory)

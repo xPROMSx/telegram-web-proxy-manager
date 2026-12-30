@@ -76,7 +76,7 @@ if [[ ${1:-} == --image ]]; then
     mkdir "$work/image-sources"
     cp -r "$source_dir/." "$work/image-sources/"
     source_dir=$work/image-sources
-    sed -i 's|^URIs: http://|URIs: https://|' "$source_dir/ubuntu.sources"
+    sed -i 's|^URIs: http://|URIs: https://|' "$source_dir"/*.sources
     export DEBIAN_FRONTEND=noninteractive
     set -- apt-get -o "Dir::Etc::sourceparts=$source_dir" \
         -o Acquire::https::CaInfo=/run/secrets/system-ca.pem -- --no-install-recommends "$@"

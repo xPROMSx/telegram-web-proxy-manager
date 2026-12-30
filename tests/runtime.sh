@@ -190,7 +190,7 @@ PY_LINKS
         wait "$pid"
         pid=''
         grep -Fq 'tg://webproxy' "$fixture/legacy-output" || die 'Legacy link logging positive control failed'
-        printf 'ok - REAL Telemt 3.5.16: fresh links.show=[] suppresses WEB links; legacy configuration starts and logs links (private output withheld)\n'
+        printf 'ok - REAL Telemt 3.5.18: fresh links.show=[] suppresses WEB links; legacy configuration starts and logs links (private output withheld)\n'
     }
     assert_link_logging_contract
     nft list ruleset >"$fixture/nft-after"

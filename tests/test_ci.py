@@ -121,7 +121,7 @@ class PlanTests(unittest.TestCase):
 
     def test_exact_gate_for_every_mode_and_independent_part(self):
         parts = {'uninstall_standard_1', 'uninstall_standard_2', 'uninstall_includes_1',
-                 'uninstall_includes_2', 'nginx_1', 'nginx_2', 'system24', 'system26',
+                 'uninstall_includes_2', 'nginx_1', 'nginx_2', 'system24', 'system26', 'debian13',
                  'telemt', 'lifecycle', 'arm'}
         for mode, skipped in [('FULL', set()), ('FAST', parts), ('DOCS_ONLY', parts | {'regression'})]:
             healthy = {j: {'result': 'skipped' if j in skipped else 'success'}

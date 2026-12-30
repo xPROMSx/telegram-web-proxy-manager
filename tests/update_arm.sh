@@ -29,7 +29,7 @@ chmod 0755 "$temporary"
 for target in historical fresh; do
     case $target in
         historical) version=3.5.13; digest=d280700fe1508f4b1e13119d422c8a5dba20fd38a71e099fbcf68791c09903e3;;
-        fresh) version=3.5.16; digest=ebaec212fd5556ceca7fb0fcc4d3d23c01a8883d20a4cbc567219022d57c2a0b;;
+        fresh) version=3.5.18; digest=37bc908cc72903ee82bf0325cdad2c57f15390228ba03d18ab63a8f15885070b;;
     esac
 install -m 0755 "/$target-candidate" "$temporary/telemt"
 [[ $(sha256sum "$temporary/telemt" | cut -d" " -f1) == "$digest" ]]

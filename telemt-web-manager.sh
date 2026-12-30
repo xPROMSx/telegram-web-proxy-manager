@@ -4,20 +4,20 @@ set +x
 set -Eeuo pipefail
 umask 077
 export LC_ALL=C
-readonly SCRIPT_VERSION=2.0.0
+readonly SCRIPT_VERSION=2.1.0
 # xPROMSx · https://github.com/xPROMSx/telegram-web-proxy-manager
 # Parsed statically by the bootstrap; never execute a downloaded manager to inspect it.
 readonly UPDATE_JOURNAL_SCHEMAS=1
 readonly UPDATE_RECEIPT_SCHEMAS=1
 readonly UPDATE_GATE_SCHEMAS=1
 export UPDATE_JOURNAL_SCHEMAS UPDATE_RECEIPT_SCHEMAS UPDATE_GATE_SCHEMAS
-readonly SUPPORTED_TELEMT_VERSION=3.5.16
-readonly SUPPORTED_TELEMT_COMMIT=84e5b827a6619fb2e09ad3d09f253cdffe04bc2f
-readonly TELEMT_SHA256_X86_64=e6f46b2f3becf29bfd555cec8a059e429f7c082c1af402499b3a7940cf8ebd34
-# Exact official GitHub Release Asset IDs for the pinned 3.5.16 archives.
-readonly TELEMT_ASSET_ID_X86_64=695266457
-readonly TELEMT_ASSET_ID_AARCH64=695266460
-readonly TELEMT_SHA256_AARCH64=1e1bc87f05923b9673cbbaf34a3e50f7fdcf7d496cd24efcdb34c278ed18a659
+readonly SUPPORTED_TELEMT_VERSION=3.5.18
+readonly SUPPORTED_TELEMT_COMMIT=70e3eccf4f67c69ff7c43c59b5d8000c1a14c046
+readonly TELEMT_SHA256_X86_64=16abb06714e39a55b53adda8da120edab7d69b260086b26036ad1c764656b7c5
+# Exact official GitHub Release Asset IDs for the pinned 3.5.18 archives.
+readonly TELEMT_ASSET_ID_X86_64=960871187
+readonly TELEMT_ASSET_ID_AARCH64=960871155
+readonly TELEMT_SHA256_AARCH64=efc194e992322bb3ff59151b66c28d71ede1b61e2c79cdad3d631157d86dcc7b
 BASE_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 HELPER="$BASE_DIR/lib/safety.py"
 BIN=/usr/local/bin/telemt
@@ -44,7 +44,7 @@ INTERACTIVE_INSTALL=0 MENU_ACTION=0
 SITE_ROOT=/var/www/telemt-web-manager SITE_DIGEST='' SITE_PORT=18081 FRESH_SITE=0
 # Invocation-only presentation. Never inherit or persist a language preference.
 UI_LANG=en UI_INTERACTIVE=0
-# Reviewed Ubuntu tools only; no user input is used as an apt package name.
+# Reviewed distribution tools only; no user input is used as an apt package name.
 declare -Ar TOOL_PACKAGES=(
     [nginx]=nginx [curl]=curl [tar]=tar [openssl]=openssl [jq]=jq [dig]=dnsutils
     [python3]=python3 [certbot]=certbot [flock]=util-linux [ss]=iproute2
@@ -311,8 +311,16 @@ platform_preflight() {
     [[ $init == systemd ]] || ui_die 'systemd must already be the active init system' 'systemd должен быть действующей системой инициализации'
     # shellcheck source=/dev/null
     source /etc/os-release
-    [[ $ID == ubuntu && ( $VERSION_ID == 24.04 || $VERSION_ID == 26.04 ) ]] || ui_die 'Supported OS: Ubuntu 24.04 / 26.04' 'Поддерживаемые ОС: Ubuntu 24.04 / 26.04'
-    case $(uname -m) in x86_64|aarch64|arm64) ;; *) ui_die 'Unsupported architecture' 'Архитектура процессора не поддерживается';; esac
+    case "$ID:$VERSION_ID" in
+        ubuntu:24.04|ubuntu:26.04)
+            case $(uname -m) in
+                x86_64|aarch64|arm64) ;;
+                *) ui_die 'Unsupported architecture for Ubuntu. Use x86_64 or ARM64.' 'Для Ubuntu требуется x86_64 или ARM64.' ;;
+            esac ;;
+        debian:13)
+            [[ $(uname -m) == x86_64 ]] || ui_die 'Unsupported architecture for Debian 13. Use amd64 (x86_64).' 'Для Debian 13 требуется amd64 (x86_64).' ;;
+        *) ui_die 'Supported OS: Ubuntu 24.04 / 26.04 (x86_64, ARM64), Debian 13 (amd64)' 'Поддерживаемые ОС: Ubuntu 24.04 / 26.04 (x86_64, ARM64), Debian 13 (amd64)' ;;
+    esac
     for dep in systemctl systemd-path journalctl; do
         command -v "$dep" >/dev/null || ui_die "Existing systemd tooling required: $dep (not installed automatically)" "Требуется установленная команда systemd: $dep (автоматически не устанавливается)"
     done
@@ -353,8 +361,8 @@ manual_dependency_command() {
 
 nginx_package_preflight() {
     local path port listeners proto socket state root=${NGINX_ROOT%/etc/nginx}
-    ui_info 'Direct HTTPS on port 443 with Ubuntu Nginx.' 'Прямой HTTPS на порту 443 через Nginx из Ubuntu.'
-    # Ubuntu nginx-common also manages log ownership and the default page.
+    ui_info 'Direct HTTPS on port 443 with the Nginx package from your distribution.' 'Прямой HTTPS на порту 443 через Nginx из репозитория ОС.'
+    # nginx-common also manages log ownership and the default page.
     for path in "$NGINX_ROOT" "$STATE/manifest.json" "$root"/etc/{default,init.d,logrotate.d,ufw/applications.d}/nginx \
         "$root"/{etc/systemd/system/nginx.service{,.d},usr/lib/systemd/system/nginx.service} \
         "$root"/{var/log/nginx,var/lib/nginx,usr/share/nginx/html/index.html,var/www,var/www/html}; do
@@ -365,8 +373,8 @@ nginx_package_preflight() {
         fi
     done
     if (shopt -s nullglob dotglob; entries=("$root/var/www/html/"*); (( ${#entries[@]} ))); then
-        ui_die "Ubuntu Nginx could publish existing files in /var/www/html. APT was not run. Review the directory before retrying." \
-            "Nginx из Ubuntu может открыть доступ к файлам в /var/www/html. APT не запускался. Проверьте каталог перед повтором."
+        ui_die "Nginx could publish existing files in /var/www/html. APT was not run. Review the directory before retrying." \
+            "Nginx из репозитория ОС может открыть доступ к файлам в /var/www/html. APT не запускался. Проверьте каталог перед повтором."
     fi
     if command -v ss >/dev/null; then
         for port in 80 443; do
@@ -374,7 +382,7 @@ nginx_package_preflight() {
             [[ -z $listeners ]] || port_conflict "$port"
         done
     else
-        # Minimal Ubuntu can need iproute2 in the very same APT transaction.
+        # Minimal systems can need iproute2 in the very same APT transaction.
         for proto in /proc/net/tcp /proc/net/tcp6; do
             [[ -e $proto ]] || continue
             while read -r _ socket _ state _; do
@@ -415,7 +423,7 @@ check_dependencies() {
     done
     if (( ${#missing[@]} )); then
         # Show-link normally needs no platform/service check. Before any apt offer,
-        # however, it must prove the same immutable Ubuntu/systemd contract.
+        # however, it must prove the same immutable OS/systemd contract.
         if [[ $action == show-web-link ]]; then platform_preflight; fi
         if [[ $action == --install && -z ${selected[nginx]:-} && -f $NGINX_ROOT/nginx.conf ]] && command -v python3 >/dev/null; then
             NGINX_MODE=$(helper nginx-mode "$NGINX_ROOT")
@@ -437,7 +445,7 @@ check_dependencies() {
             manual_dependency_command "${apt_options[@]}" "${packages[@]}"
             ui_die 'apt-get unavailable; package installation requires manual review' 'apt-get недоступен; зависимости нужно проверить и установить вручную'
         }
-        ui_info 'Updating Ubuntu package metadata...' 'Обновляем сведения о пакетах Ubuntu...'
+        ui_info 'Updating package metadata...' 'Обновляем сведения о пакетах...'
         DEBIAN_FRONTEND=noninteractive apt-get update || ui_die 'apt-get update failed; selected action was not started' 'Ошибка apt-get update; выбранная операция не запускалась'
         ui_info "Installing packages: ${packages[*]}" "Устанавливаем пакеты: ${packages[*]}"
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${apt_options[@]}" "${packages[@]}" || ui_die 'apt-get install failed; selected action was not started' 'Ошибка apt-get install; выбранная операция не запускалась'
@@ -497,7 +505,7 @@ binary_version() {
 }
 
 candidate_healthcheck() {
-    # 3.5.16 permits absent decoy assets during healthcheck. Preserve the
+    # 3.5.18 permits absent decoy assets during healthcheck. Preserve the
     # manager's pre-issuance readiness contract independently of that CLI.
     local working=${3:-$DATA} mode site=$SITE_ROOT
     mode=$(helper decoy-mode "$2" 2>/dev/null) || return 1
@@ -1682,7 +1690,7 @@ Install options: --domain proxy.example.com --public-ip 203.0.113.10
 Uninstall: --uninstall --confirm-uninstall [--delete-certificate]
 Certificate preserved by default; only proven manager-owned Telemt is removed.
 Without arguments: interactive menu (requires TTY).
-Direct HTTPS or existing SNI router. Only interactive Install can offer Ubuntu Nginx.
+Direct HTTPS or existing SNI router. Only interactive Install can offer the Nginx package.
 Check is read-only. Repair only restarts/reloads verified managed services.
 EOF
 }

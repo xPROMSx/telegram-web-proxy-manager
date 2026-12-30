@@ -71,6 +71,7 @@ class UpdateMetadataTests(unittest.TestCase):
         self.assertEqual(sum(x.startswith('/releases?') for x in api.calls),8)
         with self.assertRaises(ValueError): policy.recheck(frozen)
         for key,mutation in (('/releases/1000',lambda x:x['assets'][0].update(digest='sha256:'+'f'*64)),
+                             ('/releases/1000',lambda x:x['assets'][0].update(id=42,url='https://api.github.com/repos/telemt/telemt/releases/assets/42')),
                              ('/git/tags/'+'b'*40,lambda x:x['object'].update(sha='f'*40)),
                              ('/git/ref/tags/3.5.13',lambda x:x['object'].update(type='commit'))):
             original=copy.deepcopy(responses[key]); mutation(responses[key]); count=len(api.calls)

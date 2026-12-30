@@ -126,7 +126,7 @@ class LauncherMigration(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.root.chmod(0o700)
-        self.tag = 'v2.0.0'
+        self.tag = 'v2.1.0'
         self.source = self.root / 'source'; self.source.mkdir(0o700)
         (self.root / 'opt').mkdir(0o700); (self.root / 'bin').mkdir(0o700)
         (self.root / 'lock').mkdir(0o700)
@@ -237,12 +237,12 @@ os.replace = fail_launcher
 
     def test_pre_rename_published_101_candidate_is_still_accepted(self):
         path = self.source / 'telemt-web-manager.sh'
-        self.assertEqual(path.read_text().count('SCRIPT_VERSION=2.0.0'), 1)
+        self.assertEqual(path.read_text().count('SCRIPT_VERSION=2.1.0'), 1)
         path.write_text(path.read_text().replace('# Telegram Web Proxy Manager.',
-            '# Telemt WEB Manager.').replace('SCRIPT_VERSION=2.0.0', 'SCRIPT_VERSION=1.0.1'))
+            '# Telemt WEB Manager.').replace('SCRIPT_VERSION=2.1.0', 'SCRIPT_VERSION=1.0.1'))
         helper = self.source / 'safety.py'
-        self.assertEqual(helper.read_text().count("UPDATE_MANAGER_VERSION = '2.0.0'"), 1)
-        helper.write_text(helper.read_text().replace("UPDATE_MANAGER_VERSION = '2.0.0'", "UPDATE_MANAGER_VERSION = '1.0.1'"))
+        self.assertEqual(helper.read_text().count("UPDATE_MANAGER_VERSION = '2.1.0'"), 1)
+        helper.write_text(helper.read_text().replace("UPDATE_MANAGER_VERSION = '2.1.0'", "UPDATE_MANAGER_VERSION = '1.0.1'"))
         self.install(tag='v1.0.1')
         self.assertEqual(self.legacy.read_bytes(), self.canonical.read_bytes())
         self.assertEqual((self.dest / 'telemt-web-manager.sh').read_bytes(), path.read_bytes())
@@ -252,17 +252,17 @@ os.replace = fail_launcher
         self.tag = 'v1.3.6'
         for candidate in self.source.iterdir():
             candidate.write_text(candidate.read_text().replace(
-                'SCRIPT_VERSION=2.0.0', 'SCRIPT_VERSION='+self.tag[1:]).replace(
-                "UPDATE_MANAGER_VERSION = '2.0.0'", f"UPDATE_MANAGER_VERSION = '{self.tag[1:]}'"))
+                'SCRIPT_VERSION=2.1.0', 'SCRIPT_VERSION='+self.tag[1:]).replace(
+                "UPDATE_MANAGER_VERSION = '2.1.0'", f"UPDATE_MANAGER_VERSION = '{self.tag[1:]}'"))
         self.dest.mkdir(0o755); (self.dest / 'lib').mkdir(0o755)
-        self.assertEqual((ROOT / 'telemt-web-manager.sh').read_text().count('SCRIPT_VERSION=2.0.0'), 1)
+        self.assertEqual((ROOT / 'telemt-web-manager.sh').read_text().count('SCRIPT_VERSION=2.1.0'), 1)
         script = (ROOT / 'telemt-web-manager.sh').read_text().replace(
             '# Telegram Web Proxy Manager.', '# Telemt WEB Manager.').replace(
-            'SCRIPT_VERSION=2.0.0', 'SCRIPT_VERSION=1.0.1')
+            'SCRIPT_VERSION=2.1.0', 'SCRIPT_VERSION=1.0.1')
         (self.dest / 'telemt-web-manager.sh').write_text(script)
         (self.dest / 'telemt-web-manager.sh').chmod(0o755)
         (self.dest / 'lib/safety.py').write_text((ROOT / 'lib/safety.py').read_text().replace(
-            "UPDATE_MANAGER_VERSION = '2.0.0'", "UPDATE_MANAGER_VERSION = '1.0.1'"))
+            "UPDATE_MANAGER_VERSION = '2.1.0'", "UPDATE_MANAGER_VERSION = '1.0.1'"))
         (self.dest / 'lib/safety.py').chmod(0o644)
         self.legacy.write_text('#!/bin/sh\nexec ' + str(self.dest / 'telemt-web-manager.sh') + ' "$@"\n')
         self.legacy.chmod(0o755)
@@ -324,8 +324,8 @@ class PublicBrand(unittest.TestCase):
             self.assertNotIn('Telemt WEB Manager', text, filename)
         shell = (ROOT / 'telemt-web-manager.sh').read_text()
         helper = (ROOT / 'lib/safety.py').read_text()
-        self.assertIn('readonly SCRIPT_VERSION=2.0.0', shell)
-        self.assertIn("UPDATE_MANAGER_VERSION = '2.0.0'", helper)
+        self.assertIn('readonly SCRIPT_VERSION=2.1.0', shell)
+        self.assertIn("UPDATE_MANAGER_VERSION = '2.1.0'", helper)
         self.assertEqual(helper.count("'User-Agent': f'telegram-web-proxy-manager/{UPDATE_MANAGER_VERSION}'"), 2)
         for filename in ('README.md', 'README.en.md'):
             text = (ROOT / filename).read_text()

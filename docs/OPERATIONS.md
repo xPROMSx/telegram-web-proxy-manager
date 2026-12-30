@@ -5,12 +5,12 @@
 This document contains the detailed deployment and trust-boundary material.
 Start with the README installation commands. Examples use TEST-NET and example.com.
 
-Supported Telemt: **3.5.16** (fresh Install baseline). Universal Update (introduced in 0.2.0) is
+Supported Telemt: **3.5.18** (fresh Install baseline). Universal Update (introduced in 0.2.0) is
 compatibility-driven across all stable SemVer series. See [upstream provenance](UPSTREAM.md) and the
 [REAL/MOCKED CI coverage inventory](CI-COVERAGE.md).
 
 Fresh Install sets the WEB user's profile `max_sessions = 16`, keeping
-`max_streams = 512` and `max_streams_per_session = 64`. Telemt 3.5.16 also enforces
+`max_streams = 512` and `max_streams_per_session = 64`. Telemt also enforces
 its unchanged process-wide and per-IP limits (defaults 128 and 16). This is a
 session ceiling, not a throughput claim. Existing TOML, including profiles with
 eight sessions, is preserved by manager bootstrap, Install reruns and Update.
@@ -29,12 +29,12 @@ manager's terminal menu when you need to view your saved link.
 
 ## Nginx requirements
 
-These are **v2.0.0 candidate** instructions. Published v1.3.6 requires an
+These are **v2.1.0 candidate** instructions. Published v1.3.6 requires an
 existing SNI router. The AUTO and LITE menus still pin that release.
 
 Fresh Install selects the route from the active Nginx configuration. On clean
-Ubuntu it checks 80/443 and existing Nginx files before offering the distribution
-package with the other missing commands. When Nginx is absent, the Ubuntu
+Ubuntu or Debian it checks 80/443 and existing Nginx files before offering the distribution
+package with the other missing commands. When Nginx is absent, the distribution
 default site could expose existing files under `/var/www/html`. A nonempty
 directory (including dotfiles and links) stops the offer before APT. TWPM only
 checks for entries and leaves them in place. Review the contents and configure
@@ -42,7 +42,7 @@ Nginx yourself if that site needs to stay. An existing Nginx site does not
 trigger this package check. Only the menu offers installation or
 starting a stopped ordinary service. CLI users run the displayed APT command
 themselves. TWPM keeps the package on failure or Uninstall. It leaves APT
-sources, firewall policy, nginx.conf and the Ubuntu default site alone.
+sources, firewall policy, nginx.conf and the distribution default site alone.
 
 ### Direct HTTPS
 
@@ -50,7 +50,7 @@ An ordinary HTTP configuration needs no stream module, PROXY protocol or 7444.
 TCP/443 may be free or served by this Nginx. TWPM uses the last active
 standard HTTP wildcard with an existing directory for new files. It creates
 no include directory and leaves existing TWPM files at their original paths.
-Ubuntu normally uses `sites-enabled/zz-telemt-web-manager.conf`
+Ubuntu and Debian normally use `sites-enabled/zz-telemt-web-manager.conf`
 and `sites-enabled/zz-telemt-web-manager-acme.conf`. With only `conf.d/*.conf`
 the standard filenames below apply. The existing explicit or first implicit
 default must retain precedence. TWPM checks each new file in its actual
@@ -474,13 +474,13 @@ receipt hash and root-owned DATA marker. All controls are regular non-symlink,
 single-link root:root 0600 files below root-only 0700 state. A pristine v0.1.4
 3.5.12 deployment may migrate under the exclusive lock after embedded binary
 hash, running image and managed health are proven. Its reviewed-baseline receipt
-honestly leaves unavailable release/tag verification fields null. The same exact-hash recognition covers reviewed 3.5.16. Updating the manager pair
+honestly leaves unavailable release/tag verification fields null. The same exact-hash recognition covers reviewed 3.5.16 and 3.5.18. Updating the manager pair
 does not rewrite receipts/journals or migrate installations. A non-baseline
 missing receipt, partial state or custom binary is never adopted.
 
 Private candidate execution, including version/healthcheck, uses a root-controlled
 chroot, mount/network/PID namespaces, real Telemt UID/private group, only
-CAP_NET_ADMIN and cleared environment. Trusted Ubuntu helpers/libraries are copied;
+CAP_NET_ADMIN and cleared environment. Trusted distribution helpers/libraries are copied;
 `ldd` never examines a candidate. Live DATA, certificates, host root/backups and
 systemd sockets are inaccessible. A transient cgroup limits memory to 1 GiB,
 tasks to 4096, CPU to two cores and lifetime to 180 seconds; disk writes are
@@ -591,7 +591,7 @@ precedes the drop-in that activates its dependency. A valid terminal authoritati
 generation may boot while housekeeping is pending; cleanup errors stay visible
 and block subsequent mutation/bootstrap until resolved.
 
-Fresh Install writes the 3.5.16 baseline receipt/generation/gate in the unchanged schema before
+Fresh Install writes the 3.5.18 baseline receipt/generation/gate in the unchanged schema before
 first start. Repair remains conservative. Uninstall removes the exact live update
 controls, DATA marker, drop-in and recovery unit, while root-owned retained backups/
 LKG and existing certificate policy remain. Account ownership scans stay strict.
@@ -618,8 +618,8 @@ running the installed binary in an isolated compatibility check. Helper refusals
 name a fixed check or its function and line; other exceptions retain a generic
 message without configuration or exception text.
 Version reporting is local: manager, receipted installed Telemt and Install baseline
-3.5.16. A valid receipted newer version can pass objective health without baseline
-equality; no GitHub query is made. A pristine reviewed 3.5.12 or 3.5.16 can report receipt
+3.5.18. A valid receipted newer version can pass objective health without baseline
+equality; no GitHub query is made. A pristine reviewed 3.5.12, 3.5.16 or 3.5.18 can report receipt
 migration pending, without mutating it during Check. Pending/CRITICAL Update refuses
 read-only Check/Show; a locked mutation performs recovery first. WARN records only
 contribute a diagnostic count. ERROR/FATAL and genuine
@@ -646,8 +646,8 @@ and foreign units/drop-ins need manual review.
 protections, restricted address families/realtime/SUID/namespaces, W^X and personality.
 Limits: 65536 descriptors, 4096 tasks, MemoryMax=1G. Review VPS capacity/workload;
 external unit edits require review. CAP_NET_ADMIN remains for upstream conntrack
-cleanup even in tracked mode. Telemt 3.5.16 and retained 3.5.12 require `conntrack` on its PATH;
-Ubuntu provides it in the `conntrack` package. Preflight checks it and the account
+cleanup even in tracked mode. All reviewed baselines require `conntrack` on its PATH;
+Ubuntu and Debian provide it in the `conntrack` package. Preflight checks it and the account
 creation/deletion tools (`getent`, `useradd`, `userdel`, `groupdel`) before temporary
 transaction setup, downloads or ACME. `systemd-path search-binaries-default`
 verifies runtime discovery without changing the generated service PATH. Generated
@@ -677,7 +677,7 @@ the process before persistence completes.
 Run trusted commits from a clean Linux amd64 checkout. The local runner needs
 Git, Python 3 with PyYAML, Bash, `apt-config`, CA certificates, network access
 and Docker with BuildKit. Docker must support the required namespaces and
-device access. FULL requires working KVM inside Docker for both Ubuntu guests.
+device access. FULL requires working KVM inside Docker for both Ubuntu guests and Debian 13 amd64.
 
 ```bash
 python3 tools/ci.py fast          # Static and Regression
@@ -692,7 +692,7 @@ No personal GitHub token is required. Repeated FULL runs can hit the anonymous
 GitHub API limit. A failure reports the suite, exit status and private log in
 `~/.cache`. Keep these logs off the PR. Fix the cause before rerunning.
 Only the Lifecycle PTY fixture gets a temporary `/run/systemd/system` directory
-for its simulated init facts. Both real systemd checks require KVM.
+for its simulated init facts. All real systemd checks require KVM.
 
 Choose the verification path before opening a product PR. Scope, commit
 identity and the required gate run on GitHub in both paths.
@@ -804,7 +804,7 @@ and rollback policy is unchanged.
 
 The v0.1.0 coverage gap was the combination of a real binary and fresh ordering:
 `upstream.sh` pre-created DATA/public/index.html, while `fresh.sh` mocked healthcheck.
-`staging.sh` now verifies the official pinned 3.5.16 digest and runs the actual
+`staging.sh` now verifies the official pinned 3.5.18 digest and runs the actual
 binary through fresh orchestration in direct and SOCKS modes. It proves the old
 absent-directory state and a missing index fail, usable staging succeeds, strict
 unknown keys fail, final paths never contain staging, config semantics match,
@@ -855,11 +855,15 @@ release or download error. In particular, while latest is the assetless
 v1.3.5, it refuses until v1.3.6 is published. The quick command still fetches the
 bootstrap script itself from main.
 
-Manager installation is independent of Telemt's fixed 3.5.16 Fresh Install
+Manager installation is independent of Telemt's fixed 3.5.18 Fresh Install
 baseline and of Universal Update. It preserves existing receipts, journal,
 generation and LKG records.
 
-Root and Python 3.11+ are required. No packages, firewall, Telemt configuration,
+Bootstrap requires root, Bash, Python 3.11+, curl, trusted CA certificates
+and the standard coreutils commands. On a minimal Debian 13 amd64 system
+with systemd, install any missing bootstrap prerequisites from the distribution
+before using the README command. The menu can then install missing proxy tools.
+No packages, firewall, Telemt configuration,
 Nginx, Certbot, Xray or release/tag are changed. Validate both files first, then
 take the same exclusive lock used by the manager. Root-owned safe ancestors,
 non-symlink regular files, a recognized two-file existing installation, no extra
@@ -914,7 +918,7 @@ directory exchange; no production paths or release operations are tested.
 
 ### Switching from 1.x to 2.0
 
-Wait for the published 2.0 release. Close all manager sessions and take a
+Close all manager sessions and take a
 private backup. Use item 6 of the installed 1.x manager and confirm
 `UNINSTALL`. Resolve any recovery errors before proceeding. Keeping an owned
 certificate for the same domain can avoid another issuance when renewal is
@@ -930,13 +934,13 @@ Remove only the verified `telemt-web-manager.sh` and `lib/safety.py` there,
 the empty program directories and both verified launchers
 `/usr/local/bin/telegram-web-proxy-manager` and `/usr/local/bin/telemt-web-manager`.
 Review any Python cache separately. Leave state, certificates and backups
-alone. After publication run the official installer directly with
+alone. Run the official installer directly with
 `--version v2.0.0`, then choose item 1. DATA, the secret and the old link
 do not transfer. The installer refuses in-place major changes in both directions.
 
 ### Prepare Release
 
-The frozen 1.x pair uses `1.3.6`. The current candidate uses `2.0.0`. Keep
+The frozen 1.x pair uses `1.3.6`. The current candidate uses `2.1.0`. Keep
 `SCRIPT_VERSION` and `UPDATE_MANAGER_VERSION` synchronized. The menu displays
 `SCRIPT_VERSION`. Future development sources may use matching `(dev)` fields.
 The offline Builder reads both program files from one exact Git commit and
@@ -992,9 +996,9 @@ to the installed Nginx and verify `nginx -t`. The manager checks dependencies.
 Bootstrap options: `--version v0.1.1` selects a published release; `--no-start`
 suppresses the menu. See [manager bootstrap](#manager-bootstrap).
 
-## Missing Ubuntu tools (0.1.4)
+## Missing distribution tools (0.1.4)
 
-After selecting a menu action, missing tool commands and their fixed Ubuntu
+After selecting a menu action, missing tool commands and their fixed distribution
 packages are listed together. One `Install missing packages now? [Y/n]` prompt
 accepts Enter or Y/y; other answers and read failures decline. With that
 confirmation, apt-get updates metadata and installs only the listed, deduplicated
@@ -1012,15 +1016,15 @@ produce a manual command, for example:
 apt-get update && apt-get install -y --no-install-recommends conntrack
 ```
 
-Root, Bash 5+, active systemd, supported Ubuntu 24.04/26.04 and x86_64/aarch64 must
-be proven before an apt offer. Existing systemctl/systemd-path/journalctl and
+Root, Bash 5+, active systemd, and either Ubuntu 24.04/26.04 (x86_64 or ARM64)
+or Debian 13 amd64 (x86_64) must be proven before an apt offer. Existing systemctl/systemd-path/journalctl and
 a supported OS remain prerequisites. Only Install offers a missing Nginx.
 No init system, Xray/SOCKS/WARP, repositories or firewall are provisioned.
 Show current WEB link checks only python3, flock and stat; with those present it
 retains its no-service/no-certificate-health path. If one is missing, any package
 offer additionally requires the immutable platform validation.
 
-| Commands | Fixed Ubuntu package |
+| Commands | Fixed distribution package |
 | --- | --- |
 | nginx (Install only) | nginx with `--no-remove` |
 | curl / tar / openssl / jq / python3 / certbot | corresponding same-name package |
@@ -1029,7 +1033,7 @@ offer additionally requires the immutable platform validation.
 | ss, ip | iproute2 |
 | iptables, ip6tables, iptables-save, ip6tables-save | iptables |
 | nft / conntrack | nftables / conntrack |
-| getent, ldd (trusted Ubuntu helpers only, never a candidate) | libc-bin |
+| getent, ldd (trusted distribution helpers only, never a candidate) | libc-bin |
 | useradd, userdel, groupadd, groupdel | passwd |
 | find | findutils |
 | awk / grep / sed / cmp | mawk / grep / sed / diffutils |
@@ -1057,7 +1061,7 @@ complete; the exact candidate and results are recorded below.
 подтвердил это на живом сервере 2026-11-11. Backup 3x не заменяет резервное
 копирование данных самого Telemt и восстановление собственного DATA/recovery TWPM.
 Проекты не имеют общего lock или общего механизма аварийного восстановления.
-The common supported platforms remain Ubuntu 24.04 / 26.04, not Debian 13.
+Debian 13 support in TWPM does not extend the supported platforms of other projects.
 
 ## Current WEB link (manager 0.1.4)
 

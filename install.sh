@@ -403,7 +403,12 @@ def recovery_receipt(value):
                 'x86_64':('e6f46b2f3becf29bfd555cec8a059e429f7c082c1af402499b3a7940cf8ebd34',
                           '1954f18faeb9f5838e9444880f2ffb00704c6bd5b2836bc86dd64611537d49b8'),
                 'aarch64':('1e1bc87f05923b9673cbbaf34a3e50f7fdcf7d496cd24efcdb34c278ed18a659',
-                           'ebaec212fd5556ceca7fb0fcc4d3d23c01a8883d20a4cbc567219022d57c2a0b')})}
+                           'ebaec212fd5556ceca7fb0fcc4d3d23c01a8883d20a4cbc567219022d57c2a0b')}),
+            '3.5.18':('70e3eccf4f67c69ff7c43c59b5d8000c1a14c046', {
+                'x86_64':('16abb06714e39a55b53adda8da120edab7d69b260086b26036ad1c764656b7c5',
+                          '6a714177343b17bb5839466f7f43490c85fe7172b51e79364055790ec65c8feb'),
+                'aarch64':('efc194e992322bb3ff59151b66c28d71ede1b61e2c79cdad3d631157d86dcc7b',
+                           '37bc908cc72903ee82bf0325cdad2c57f15390228ba03d18ab63a8f15885070b')})}
         recovery_valid(value['installed_version'] in baselines)
         commit,pins=baselines[value['installed_version']]
         archive,binary=pins[value['architecture']]

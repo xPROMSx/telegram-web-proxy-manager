@@ -56,6 +56,8 @@ Telegram'da size özel bağlantıyı açarak proxy'ye bağlanırsınız. Proxy i
 
 x86_64 veya ARM64 mimarisinde systemd kullanan **Ubuntu 24.04 LTS** ya da **Ubuntu 26.04 LTS** gerekir. VPS'in herkese açık bir IPv4 adresi olmalı ve sunucuya SSH üzerinden root yetkileriyle erişebilmelisiniz.
 
+TWPM 2.1.0 sürüm adayı systemd kullanan **Debian 13 amd64** sistemlerini de destekler ve yeni kurulumlarda **Telemt 3.5.18** yükler. 2.1.0 yayımlandığında Debian üzerinde aynı komutu kullanın.
+
 Diyelim ki `example.com` adresinde bir siteniz var. Proxy için `tg.example.com` gibi boşta olan bir alt alan adını kullanabilirsiniz. İkinci bir alan adı satın almanız gerekmez.
 
 1. Alan adınızın DNS ayarlarında alt alan adı için tek bir **A kaydı** oluşturun. Örneğimizde ad alanına `tg`, değer alanına VPS'in herkese açık IPv4 adresini girin.

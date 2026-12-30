@@ -19,14 +19,14 @@ curl() {
     [[ $* == *--proto-redir* && $* == *--tlsv1.2* && $* != *--insecure* ]] || return 98
     for arg in "$@"; do [[ $arg == https://* ]] && url=$arg; done
     printf '%s\n' "$url" >> "$TEST_ROOT/requests"
-    if [[ $url == "https://github.com/telemt/telemt/releases/download/3.5.16/telemt-x86_64-linux-gnu.tar.gz" ]]; then
+    if [[ $url == "https://github.com/telemt/telemt/releases/download/3.5.18/telemt-x86_64-linux-gnu.tar.gz" ]]; then
         case $MOCK_MODE in
             direct) printf trusted > "$TMP/asset.tar.gz"; printf 200; return 0;;
             forbidden) printf 403; return 22;;
             *) printf 504; return 22;;
         esac
     fi
-    if [[ $url == 'https://api.github.com/repos/telemt/telemt/releases/assets/695266457' ]]; then
+    if [[ $url == 'https://api.github.com/repos/telemt/telemt/releases/assets/960871187' ]]; then
         [[ $* == *'Accept: application/octet-stream'* ]] || return 97
         if [[ $MOCK_MODE == both-fail ]]; then printf 504; return 22; fi
         printf trusted > "$TMP/asset.tar.gz"
@@ -64,8 +64,8 @@ class OfficialAssetFallbackTests(unittest.TestCase):
         result, urls, executed = self.exercise('outage')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(len(urls), 2)
-        self.assertTrue(urls[0].startswith('https://github.com/telemt/telemt/releases/download/3.5.16/'))
-        self.assertEqual(urls[1], 'https://api.github.com/repos/telemt/telemt/releases/assets/695266457')
+        self.assertTrue(urls[0].startswith('https://github.com/telemt/telemt/releases/download/3.5.18/'))
+        self.assertEqual(urls[1], 'https://api.github.com/repos/telemt/telemt/releases/assets/960871187')
         self.assertTrue(executed)
 
     def test_release_403_does_not_fallback_to_api(self):

@@ -2,6 +2,8 @@
 # Runs ONLY inside the disposable Docker image; materializes an actual ext4 VM.
 set -Eeuo pipefail
 family=$1
+flavor=generic
+if [[ $family == debian13 ]]; then flavor=amd64; fi
 boot_logs=/work/$2
 # shellcheck source=tests/update_boot_diagnostics.sh
 source /src/tests/update_boot_diagnostics.sh
@@ -17,6 +19,16 @@ prepare_guest_files() {
     cp /src/lib/safety.py opt/telemt-web-manager/lib/safety.py
     chmod 0755 opt/telemt-web-manager/telemt-web-manager.sh
     chmod 0644 opt/telemt-web-manager/lib/safety.py
+    if [[ $family == 24.04 ]]; then
+        mkdir -p root/previous/lib
+        cp "$boot_logs/telemt-web-manager.sh" root/previous/
+        cp "$boot_logs/safety.py" root/previous/lib/
+        (cd root/previous && sha256sum --check --strict <<'SUMS'
+58bf10c6548f859d3f7c024b8fe0ce14eb673bb9d84d3015caab0cb044cd8a1e  telemt-web-manager.sh
+9e1c018ae8e6c0598887e21346786ffebc0b76abb242f22998e583ac905ece1a  lib/safety.py
+SUMS
+        )
+    fi
     cat >etc/systemd/system/twm-universal-tests.service <<'UNIT'
 [Unit]
 Wants=network-online.target
@@ -62,17 +74,17 @@ with open(sys.argv[1], 'r+b') as disk:
 PY
 }
 
-boot_stage direct-https 'Ubuntu default and implicit/explicit sites, direct HTTPS, ACME, busy 7444' python3 -B /src/tests/test_nginx_direct.py
+boot_stage direct-https 'Package default and implicit/explicit sites, direct HTTPS, ACME, busy 7444' python3 -B /src/tests/test_nginx_direct.py
 boot_stage dependencies 'Install menu and APT fixtures' python3 -B -m unittest discover -s /src/tests -p test_dependencies.py
 boot_stage guest-workdir 'mkdir guest root' mkdir -p /tmp/twm-guest
 cd /tmp/twm-guest
-boot_stage rootfs-extract 'tar -xf Ubuntu rootfs' tar -xf "/work/ubuntu-$family.tar"
+boot_stage rootfs-extract 'tar -xf guest rootfs' tar -xf "/work/rootfs-$family.tar"
 boot_stage initramfs-modules 'append guest initramfs modules' configure_initramfs
 boot_stage initramfs 'chroot update-initramfs -u -k all' chroot /tmp/twm-guest update-initramfs -u -k all
 boot_stage guest-files 'copy manager files and prepare systemd test unit' prepare_guest_files
 boot_stage guest-output 'mkdir, chmod and chown guest output directory' prepare_output_dir
-boot_stage kernel-copy 'cp vmlinuz' cp boot/vmlinuz-*-generic "/work/boot-$family/vmlinuz"
-boot_stage initrd-copy 'cp initrd.img' cp boot/initrd.img-*-generic "/work/boot-$family/initrd.img"
+boot_stage kernel-copy 'cp vmlinuz' cp boot/vmlinuz-*-"$flavor" "/work/boot-$family/vmlinuz"
+boot_stage initrd-copy 'cp initrd.img' cp boot/initrd.img-*-"$flavor" "/work/boot-$family/initrd.img"
 boot_stage disk-create 'truncate -s 6G' truncate -s 6G "/work/boot-$family/disk.img"
 boot_stage disk-partition 'python3 write disk partition table' partition_disk
 boot_stage disk-format 'mke2fs ext4 with partition offset and guest root' \

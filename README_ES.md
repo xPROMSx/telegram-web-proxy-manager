@@ -56,6 +56,8 @@ En Telegram te conectas mediante un enlace privado. Quien visite el dominio del 
 
 Usa **Ubuntu 24.04 LTS** o **Ubuntu 26.04 LTS** con systemd en x86_64 o ARM64. Necesitas una dirección IPv4 pública y acceso por SSH con permisos de root.
 
+La versión candidata TWPM 2.1.0 también admite **Debian 13 amd64** con systemd e instala **Telemt 3.5.18** en instalaciones nuevas. Usa el mismo comando en Debian cuando se publique la versión 2.1.0.
+
 Si ya tienes un sitio en `example.com`, puedes reservar un subdominio libre como `tg.example.com` para el proxy. No hace falta comprar otro dominio.
 
 1. En la configuración DNS de tu dominio, crea un único registro **A** para el proxy. En este ejemplo, el nombre es `tg` y el valor es la IPv4 pública del VPS.

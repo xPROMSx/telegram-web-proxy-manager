@@ -208,6 +208,16 @@
     },
     {
       "path": "tests/update_provenance.py",
+      "job": "debian13",
+      "command": "sudo --preserve-env=TELEMT_TEST_GITHUB_TOKEN env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_provenance.py \"$TELEMT_UPDATE_ARTIFACTS\""
+    },
+    {
+      "path": "tests/update_boot.sh",
+      "job": "debian13",
+      "command": "bash tests/update_boot.sh debian13"
+    },
+    {
+      "path": "tests/update_provenance.py",
       "job": "arm",
       "command": "sudo --preserve-env=TELEMT_TEST_GITHUB_TOKEN env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_provenance.py \"$TELEMT_UPDATE_ARTIFACTS\""
     },

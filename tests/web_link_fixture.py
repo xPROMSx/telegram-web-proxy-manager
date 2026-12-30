@@ -140,6 +140,18 @@ main
 
         # Native root runner: invoke the real platform guards with controlled facts.
         # The apt function cannot mutate packages even if a guard regresses.
+        for system, version, arch, accepted in [
+            ('ubuntu','24.04','x86_64',True), ('ubuntu','26.04','aarch64',True),
+            ('ubuntu','24.04','arm64',True), ('ubuntu','25.04','x86_64',False),
+            ('debian','13','x86_64',True), ('debian','13','arm64',False),
+            ('debian','13','aarch64',False), ('debian','14','x86_64',False),
+            ('derivative','13','x86_64',False),
+        ]:
+            script = ('source "$1"; read() { init=systemd; }; '
+                      'source() { ID=$os; VERSION_ID=$version; }; uname() { echo "$arch"; }; platform_preflight')
+            process = subprocess.run(['bash','-c',script,'fixture',str(ROOT/'telemt-web-manager.sh')],
+                                     env=dict(env,os=system,version=version,arch=arch),capture_output=True,timeout=5)
+            require((process.returncode==0)==accepted, f'platform {system} {version} {arch}')
         for reason, facts in [
             ('Supported OS: Ubuntu', 'read() { init=systemd; }; source() { ID=debian; VERSION_ID=12; }'),
             ('Unsupported architecture', 'read() { init=systemd; }; source() { ID=ubuntu; VERSION_ID=24.04; }; uname() { printf riscv64; }'),
