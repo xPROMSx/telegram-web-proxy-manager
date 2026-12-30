@@ -33,7 +33,7 @@ sys.exit(1)
 ''');path.chmod(0o755)
 PY
 }
-for version in 3.5.12 3.5.13 3.5.16 4.0.0 42.7.123; do
+for version in 3.5.12 3.5.13 3.5.16 3.5.18 4.0.0 42.7.123; do
     make_binary "$BIN" "$version" compatible
     [[ $(binary_version "$BIN") == "$version" ]]
 done

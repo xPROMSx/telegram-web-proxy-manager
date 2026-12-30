@@ -11,7 +11,7 @@ download_candidate
 secret=$(openssl rand -hex 16)
 for SOCKS in direct 127.0.0.1:1080; do
     # Reproduce the old invalid ordering with no production filesystem.
-    # 3.5.16 healthcheck alone permits absent assets; the manager must not.
+    # 3.5.18 healthcheck alone permits absent assets; the manager must not.
     generate_config "$secret" >"$TMP/old.toml"
     mkdir -p "$TMP/empty-cwd"
     if candidate_compatibility "$CANDIDATE" "$TMP/old.toml" "$TMP/empty-cwd"; then

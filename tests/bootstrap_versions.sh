@@ -46,7 +46,7 @@ prefix = '\n'.join(Path('telemt-web-manager.sh').read_text().split('\n')[:6]) + 
 script.write_text(prefix+'readonly SCRIPT_VERSION=0.1.1\ntouch '+str(marker)+'\n')
 assert manager_version(script) == '0.1.1' and not marker.exists()
 # Real manager declarations and variable references remain supported.
-assert manager_version('telemt-web-manager.sh') == '2.0.0'
+assert manager_version('telemt-web-manager.sh') == '2.1.0'
 for bad in ('', '# readonly SCRIPT_VERSION=0.1.1', 'readonly SCRIPT_VERSION=01.1.1',
             'readonly SCRIPT_VERSION="0.1.1"', ' readonly SCRIPT_VERSION=0.1.1',
             'readonly SCRIPT_VERSION=0.1.1 # comment', 'SCRIPT_VERSION=0.1.1',

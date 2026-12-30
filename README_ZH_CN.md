@@ -56,6 +56,8 @@ TWPM 会配置 HTTPS，生成伪装网站，并提供可直接在 Telegram 中�
 
 支持采用 systemd 的 **Ubuntu 24.04 LTS** 和 **Ubuntu 26.04 LTS**，适用于 x86_64 或 ARM64 架构。VPS 需要有公网 IPv4 地址。你还需要能通过 SSH 登录 VPS 并获得 root 权限。
 
+TWPM 2.1.0 候选版还支持使用 systemd 的 **Debian 13 amd64**，全新安装时使用 **Telemt 3.5.18**。待 2.1.0 正式发布后，在 Debian 上使用相同的安装命令即可。
+
 假设你已有网站 `example.com`，可以用尚未使用的子域名 `tg.example.com` 部署代理，无需再购买一个域名。
 
 1. 在域名的 DNS 管理页面为该子域名添加一条 **A 记录**。以 `tg.example.com` 为例，主机记录填 `tg`，记录值填 VPS 的公网 IPv4 地址。确保该子域名只有一条 A 记录。

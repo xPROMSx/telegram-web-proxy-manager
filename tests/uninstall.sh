@@ -176,7 +176,7 @@ download_candidate() {
     CANDIDATE="$TMP/candidate"
     if [[ $scenario == *-generation ]]; then
         cp "${TELEMT_UPDATE_ARTIFACTS:?Verified official baseline required}/fresh-x86_64/candidate" "$CANDIDATE"
-        [[ $(sha256sum "$CANDIDATE" | cut -d' ' -f1) == 1954f18faeb9f5838e9444880f2ffb00704c6bd5b2836bc86dd64611537d49b8 ]]
+        [[ $(sha256sum "$CANDIDATE" | cut -d' ' -f1) == 6a714177343b17bb5839466f7f43490c85fe7172b51e79364055790ec65c8feb ]]
         chmod 0755 "$CANDIDATE"; return
     fi
     # Keep production's version and strict supplied-config probe assertions.

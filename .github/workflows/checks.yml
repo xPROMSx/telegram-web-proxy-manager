@@ -325,6 +325,32 @@ jobs:
     - name: Private boot evidence directory
       run: printf "TELEMT_UPDATE_BOOT_DIR=%s\n" "$RUNNER_TEMP/telemt-universal-boot" >> "$GITHUB_ENV"
     - run: bash tests/update_boot.sh 24.04
+  debian13:
+    name: System / Debian 13 amd64
+    needs:
+    - scope
+    if: needs.scope.outputs.mode == 'FULL'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+    - name: Check exact HEAD
+      run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
+    - name: Private official artifact directory
+      run: |-
+        provenance="/var/tmp/twm-provenance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        sudo install -d -o root -g root -m 0700 "$provenance"
+        printf "TELEMT_UPDATE_ARTIFACTS=%s\n" "$provenance" >> "$GITHUB_ENV"
+    - name: Verify official provenance and download both architectures + baseline
+      env:
+        TELEMT_TEST_GITHUB_TOKEN: ${{ github.token }}
+      run: sudo --preserve-env=TELEMT_TEST_GITHUB_TOKEN env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_provenance.py "$TELEMT_UPDATE_ARTIFACTS"
+    - name: Private boot evidence directory
+      run: printf "TELEMT_UPDATE_BOOT_DIR=%s\n" "$RUNNER_TEMP/telemt-universal-boot" >> "$GITHUB_ENV"
+    - run: bash tests/update_boot.sh debian13
   arm:
     name: Architecture / ARM64
     needs:
@@ -366,6 +392,7 @@ jobs:
     - nginx_2
     - system26
     - system24
+    - debian13
     - arm
     if: always()
     runs-on: ubuntu-24.04

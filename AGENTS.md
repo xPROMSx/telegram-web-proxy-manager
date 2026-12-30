@@ -8,7 +8,7 @@ be used to infer current behavior.
 
 ## Threat model and simplicity
 
-- One administrator, one own Ubuntu VPS. Not a multi-user service.
+- One administrator, one own VPS. Not a multi-user service.
 - The goal is: it works, and it is easy to maintain. Stability and reliability come from simplicity, not from layers of checks. Fewer lines beat more checks.
 - OWN data (created by this manager: state, receipts, journal, generations, and the Telemt configs and files the manager wrote) is validated strictly. Update and rollback depend on it. Do not weaken these checks.
 - FOREIGN data (3x-ui, other Nginx routes and vhosts, the administrator's certificates and hooks) must never block an operation. Recognize it by name or marker, then skip or exclude it.
@@ -39,13 +39,13 @@ be used to infer current behavior.
 ## Project and authoritative references
 
 Telegram Web Proxy Manager installs and manages a Telegram HTTPS WEB proxy on an
-Ubuntu VPS. It installs/configures Telemt as the engine, uses direct HTTPS or an existing
+Ubuntu or Debian VPS. It installs/configures Telemt as the engine, uses direct HTTPS or an existing
 supported Nginx SNI router, obtains or reuses validated Let's Encrypt certificates,
 provides a secret `tg://webproxy?...` connection link and serves a local cover page.
 Connectivity is direct or through supported SOCKS5. Fresh installs use an original
 eleven-file static site through Telemt `http_upstream` and an owned loopback Nginx
 origin; existing `static_directory` sites remain supported without migration.
-Only interactive Fresh Install may offer the Ubuntu nginx package.
+Only interactive Fresh Install may offer the distribution nginx package.
 It does not install Xray or 3x-ui, change their databases or configure host
 firewall policy. Telemt itself uses CAP_NET_ADMIN for its owned conntrack/firewall
 state; this is not a promise of no kernel-level effects.
@@ -67,8 +67,9 @@ pins Telemt through the separate shell/helper baseline constants; Universal
 Update verifies the newest official stable compatible version across SemVer series.
 Check these sources before updating guidance. Do not mass-replace historical
 versions/records or change pins as part of unrelated work.
-The production preflight requires root, active systemd, Ubuntu 24.04 or 26.04,
-Bash 5+ and Python 3.11+. It accepts x86_64 and aarch64/arm64. Ubuntu 26.04 is the
+The production preflight requires root, active systemd, Bash 5+ and Python 3.11+.
+Support Ubuntu 24.04 and 26.04 on x86_64 and aarch64/arm64, and Debian 13
+on amd64 (x86_64) only. Ubuntu 26.04 is the
 primary system test; 24.04 is compatibility. ARM CI runs official ARM binaries
 under qemu-user, not a native ARM VPS/systemd acceptance.
 
@@ -246,8 +247,8 @@ approval or publish anything.
 ### Manager release versioning
 
 - The owner agrees the target manager version before preparing a release PR task.
-- The frozen 1.x pair uses `1.3.6`. The 2.0 candidate uses `2.0.0` in both `SCRIPT_VERSION` and
-  `UPDATE_MANAGER_VERSION`. Always synchronize the two fields. Future 2.0
+- The frozen 1.x pair uses `1.3.6`. The 2.1 candidate uses `2.1.0` in both `SCRIPT_VERSION` and
+  `UPDATE_MANAGER_VERSION`. Always synchronize the two fields. Future 2.x
   development may use `(dev)` in both sources. The Release Builder accepts the
   exact target version or matching `(dev)` placeholders and puts the numeric tag
   version in both output files. Bootstrap installs only a numbered pair.
@@ -289,7 +290,7 @@ Every PR states its verification level: 0 CI only; 1 one command on a ready test
 ## Independent integration management
 
 The AUTO and LITE menu entries pin the published TWPM v1.3.6.
-Launch TWPM directly for 2.0 once published. Keep the bootstrap cross-major
+Launch TWPM directly for 2.x. Keep the bootstrap cross-major
 barrier in both directions and document the clean-install transition.
 Source is never copied into the 3X-UI repository. Install, Check, Update, Repair, Uninstall and Telemt updates
 remain Telegram Manager functions. Routine manager fixes need no companion 3X-UI

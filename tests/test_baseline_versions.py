@@ -9,6 +9,7 @@ import update_transactions as t
 s = t.s
 ROOT = Path(__file__).resolve().parents[1]
 PINS = {
+    s.BASELINE_VERSION: (s.BASELINE_COMMIT, s.BASELINE_HASHES),
     '3.5.12': ('c4555e25f39dd5be200ccf6353f7d82bfcf89131', {
         'x86_64': ('92bfaa6177d87790bae79caea08d8ddddd0ca3ebc95545c1d62374897592c6c3', '53da315a9f61975913235f72c4adb413313089b966ffcca700653b4663d3d964'),
         'aarch64': ('16bfd0e78b746171b0434c935ca953358c88b43cfb0091d7b74cb982424202a3', '308271c73ece5d748aeab21680c10c2bea153ba29c83135b1b84aa79a394173c')}),
@@ -85,7 +86,7 @@ class BaselineVersions(unittest.TestCase):
                 with patch.object(s,'update_hash',return_value=dict(sha256=digest,size=123)):
                     value=s.UpdateReceipt.create(Path('/fixture'), '1'*32,'2'*32, arch=arch)
                 self.assertEqual(value,receipt(version,arch)|{'installed_at':value['installed_at'],
-                                                            'manager_version':'2.0.0'})
+                                                            'manager_version':'2.1.0'})
                 bootstrap_validator()(value)
         with patch.object(s,'update_hash',return_value=dict(sha256='f'*64,size=123)):
             with self.assertRaises(ValueError): s.UpdateReceipt.create(Path('/fixture'),'1'*32,'2'*32,arch='x86_64')
@@ -124,7 +125,7 @@ class BaselineVersions(unittest.TestCase):
                 download.assert_not_called()
                 release['commit_sha']='f'*40
                 with self.assertRaises(ValueError): f.engine.update()
-                if version=='3.5.16':
+                if version in ('3.5.16',s.BASELINE_VERSION):
                     f.engine.releases.version='3.5.13'
                     with self.assertRaises(ValueError): f.engine.update()
                 download.assert_not_called()

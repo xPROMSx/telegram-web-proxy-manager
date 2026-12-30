@@ -93,9 +93,9 @@ esac
                                 FIXTURE_MIRRORS=str(self.mirrorlist), TRACE=str(self.root/"trace"),
                                 IMAGE="sha256:" + "a"*64, OTHER_IMAGE="sha256:" + "b"*64)
 
-    def run_boot(self, fail=""):
+    def run_boot(self, fail="", family="26.04"):
         result = subprocess.run(
-            ["bash", "tests/update_boot.sh", "26.04"], cwd=self.root,
+            ["bash", "tests/update_boot.sh", family], cwd=self.root,
             env=dict(self.environment, FAIL_STAGE=fail), capture_output=True, text=True,
         )
         output = result.stdout + result.stderr
@@ -130,8 +130,16 @@ esac
         self.assertIn("Boot prep start: docker-export (docker export)", output)
         self.assertIn("fixture host reached", output)
         self.assertFalse((self.work / "mirrorlist-used").exists())
-        self.assertFalse((self.work / "ubuntu-26.04.tar").exists())
+        self.assertFalse((self.work / "rootfs-26.04.tar").exists())
         self.assertFalse((self.work / "boot-26.04" / "disk.img").exists())
+
+    def test_debian_build_ignores_runner_ubuntu_mirrorlist(self):
+        (self.sources / "ubuntu.sources").write_text(
+            f"Types: deb\nURIs: mirror+file:{self.mirrorlist}\nSuites: noble\n")
+        self.mirrorlist.write_text("https://azure.archive.ubuntu.com/ubuntu/\n")
+        code, output = self.run_boot("build", "debian13")
+        self.assertEqual(code, 42, output)
+        self.assertFalse((self.work / "mirrorlist-used").exists())
 
     def test_runner_mirrorlist_is_sent_as_buildkit_secret_and_removed(self):
         for host in ("azure.archive.ubuntu.com", "us-east-2.ec2.archive.ubuntu.com"):

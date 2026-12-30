@@ -18,7 +18,7 @@ and both sides of renames. Draft PRs follow the same rules as other PRs.
 | Plan / Scope, CI / Commit identity, CI / Static, CI / Required | Required | Required | Required |
 | CI / Regression | Skip | Required | Required |
 | Telemt, Lifecycle, four Uninstall parts, two Nginx parts | Skip | Skip | Required |
-| Ubuntu 26.04 and 24.04, ARM64 | Skip | Skip | Required |
+| Ubuntu 26.04 and 24.04, Debian 13 amd64, ARM64 qemu-user | Skip | Skip | Required |
 
 Scope, identity and Static start independently. Regression and the selected
 integration and system jobs start after Scope on separate runners. A new commit
@@ -47,10 +47,14 @@ cases from the original 116 executions. All eight full Nginx profiles exercise
 Fresh, idempotence, rollback, ACME and real Nginx. Both scripts still support
 a complete run without part selection.
 
-The two Uninstall part 2 jobs, both Ubuntu jobs and ARM64 each run
+The two Uninstall part 2 jobs, all three system jobs and ARM64 each run
 `update_provenance.py` before using its artifacts. No mutable state crosses
 hosted jobs. Separate Ubuntu 24.04 runners host real QEMU/KVM guests in
-parallel. ARM64 uses an independent qemu-user image.
+parallel. Debian uses the official debian:13 image, linux-image-amd64 and
+its own signed Debian APT sources over HTTPS without an Ubuntu mirrorlist.
+The VM image preinstalls dependencies including Nginx, stream and Certbot.
+The boot suite checks preflight and operation with those packages installed.
+ARM64 uses an independent qemu-user image.
 
 Hosted dependency steps and system/ARM image builds use the same APT helper.
 It logs index refresh, package download and local install separately. Each
@@ -99,7 +103,7 @@ paths: exact historical/current HTTP templates with both stream formats, explici
 PTY consent/cancel, manifest drift, foreign upstreams, and write/test/reload/health
 rollback. Fresh fixtures run Install/Check/Repair/Update delegation on both HTTP
 formats; transactions and Uninstall also retain historical HTTP cases. Runtime
-and both Ubuntu boot suites call `nginx_keepalive_fixture.py` against the already
+and all three boot suites call `nginx_keepalive_fixture.py` against the already
 running official Telemt. It verifies TLS plus authenticated WEB sessions through
 real Nginx and counts distinct loopback TCP SYNs to port 18080 for the same 192
 HTTP requests before/after keepalive. This controlled sequence is not Telegram
@@ -127,9 +131,9 @@ requests. Telemt was not restarted between each pair of measurements. This
 complements the owner's production iOS measurement of 681 → 5 over 30 seconds;
 it does not reproduce that client workload or establish a link to ISP blocking.
 These local containers did not provide real systemd/boot acceptance; the existing
-Ubuntu QEMU jobs retain that responsibility.
+QEMU jobs retain that responsibility.
 
-Supported Telemt: **3.5.16** (fresh Install baseline). Manager 1.1.0 Update selects
+Supported Telemt: **3.5.18** (fresh Install baseline). Manager 1.1.0 Update selects
 the newest verified official stable release by compatibility, without a major/minor
 restriction. This inventory describes `.github/workflows/checks.yml`.
 R = REAL operation; M = MOCKED/synthetic operation; — = not exercised. R/M means
@@ -157,7 +161,7 @@ means temporary fixture ownership, not ownership of a deployed VPS installation.
 | Universal official provenance (both GNU arches) | R | — | — | — | R | — | — |
 | Universal transaction/crash matrix (sudo) | M | M | M | M | R | M | M |
 | Bootstrap recovery barrier (sudo) | — | — | — | — | R | — | — |
-| Ubuntu 24.04/26.04 boot + power cut | R/M | R | R | R | R | R | R |
+| Ubuntu 24.04/26.04 and Debian 13 amd64 boot + power cut | R/M | R | R | R | R | R | R |
 | ARM64 CLI (qemu-user) | R | R (CLI only) | — | — | R | — | — |
 | nf_tables diagnostic bridge | — | — | — | — | — | R | R |
 | Writable-state/unit contracts | — | — | — | — | — | — | — |
@@ -187,7 +191,7 @@ means temporary fixture ownership, not ownership of a deployed VPS installation.
 | Universal official provenance (both GNU arches) | — | — | — | — | — | — | — |
 | Universal transaction/crash matrix (sudo) | M | M | M | M | — | M | M |
 | Bootstrap recovery barrier (sudo) | — | — | — | — | — | — | — |
-| Ubuntu 24.04/26.04 boot + power cut | R | R | R (self-signed) | R | M (local lineage) | — | R |
+| Ubuntu 24.04/26.04 and Debian 13 amd64 boot + power cut | R | R | R (self-signed) | R | M (local lineage) | — | R |
 | ARM64 CLI (qemu-user) | — | — | — | — | — | R (config only) | — |
 | nf_tables diagnostic bridge | — | — | — | — | — | — | R (synthetic WARN containing real diagnostic) |
 | Writable-state/unit contracts | — | — | — | — | — | — | — |
@@ -202,7 +206,7 @@ binary's version/healthcheck CLI, not a server. Healthcheck with API disabled is
 configuration validation. `REAL_CANDIDATE` in fresh means that same boundary only;
 readiness, service lifecycle, path health and journal source remain fixtures.
 `upstream.sh` also runs strict parser/version regressions with its real verified
-3.5.16 binary and unchanged TOML. Complete binary/DATA activation and rollback now
+3.5.18 binary and unchanged TOML. Complete binary/DATA activation and rollback now
 run in the stronger universal root transaction suite and the real boot fixtures;
 the previous binary-only shell transaction is no longer production Update.
 
@@ -448,11 +452,11 @@ signed 3.5.13 tag, downloads and hashes both GNU archives/sidecars, extracts eac
 ELF safely and writes schema-1 receipts outside the checkout. The pinned metadata
 check shares its step-scoped Actions authentication; local HTTP regressions cover
 authorization, redirect isolation, refusals and invalid responses without live negative requests.
-It independently
-verifies the 3.5.12 baseline archive and embedded ELF identity. It executes no ELF.
+It independently verifies the 3.5.12 and 3.5.16 x86_64 baseline archives
+and embedded ELF identities. It executes no ELF.
 
-`update_boot.sh` runs offline disposable QEMU guests with real Ubuntu 24.04 and
-26.04 PID 1 systemd. System jobs require KVM via only `/dev/kvm`; there is no
+`update_boot.sh` runs offline disposable QEMU guests with Ubuntu 24.04, Ubuntu
+26.04 and Debian 13 amd64 with systemd as PID 1. System jobs require KVM via only `/dev/kvm`; there is no
 automatic TCG fallback. Preparation reports the Docker and guest image stages,
 the failing command description and its exit code. It scans at most the last
 16 KiB and 80 lines for fixed error messages. Complete preparation logs stay in
@@ -540,7 +544,7 @@ all eleven byte-identical resources/MIME/CSP, HEAD, 405, custom 404, conditional
 and relative 301. A test-only directory is removed before identity verification.
 Authenticated WEB follows ordinary HTTP; existing packet capture compares the same
 192 WEB requests with direct and cached upstreams. These are real tests, not mocks.
-The existing Ubuntu QEMU jobs run the same HTTP/WEB checks after actual Fresh
+The existing QEMU jobs run the same HTTP/WEB checks after actual Fresh
 Install; historical 3.5.12 → 3.5.13 Update/recovery fixtures remain static_directory.
 No new workflow, matrix, framework or dependency is introduced. Real results must
 be reported for the exact tested revision; coverage descriptions alone are not PASS.
@@ -560,7 +564,7 @@ paths and markers remain compatibility ABI; the GitHub repository is renamed man
 
 ## TWPM 2.0 direct HTTPS candidate
 
-Both Ubuntu jobs run `test_nginx_direct.py` in the offline throwaway boot
+All three system jobs run `test_nginx_direct.py` in the offline throwaway boot
 image before creating the guest. Real distribution Nginx, curl, local TLS
 trust, HTTP-01 token serving and occupied 7444 exercise the stock site, an
 implicit default and an explicit default. A local HTTP echo service verifies
@@ -604,7 +608,7 @@ deletion and a separate similarly named lineage. The shared-resource cases
 assert zero deletions for live and archive paths, symlinks, a shared webroot,
 an indirect renewal hook and a variable certificate path. The split-directory
 case retains ACME in `conf.d` and reuses the certificate when `sites-enabled`
-appears. Both Ubuntu images also verify real TLS replies for the neighbor
+appears. All three images also verify real TLS replies for the neighbor
 and an unknown name, with earlier and later implicit defaults and an explicit
 default. Faults during the first reload and
 after file removal exercise stopped DATA, rollback, menu reentry and retry.
@@ -641,26 +645,31 @@ and connection-limit directive loading for that package. DNS-over-TLS traffic,
 enforcement of the connection limit and module availability across Ubuntu
 packages are outside this test.
 
-## Fresh baseline 3.5.16 and retained 3.5.12 state
+## Fresh baseline 3.5.18 and retained 3.5.12 and 3.5.16 state
 
 The existing provenance verifier retains historical 3.5.12 and both 3.5.13 update
-artifacts, and separately verifies `fresh-x86_64`/`fresh-aarch64` 3.5.16 signed-tag,
+artifacts, and separately verifies `fresh-x86_64`/`fresh-aarch64` 3.5.18 signed-tag,
 commit, archive/checksum and ELF pins. Native download/strict parser/staging/runtime
-scripts follow the current 3.5.16 pin. The existing ARM job checks both historical
-3.5.13 and current 3.5.16. No new workflow, matrix or framework is added.
+scripts follow the current 3.5.18 pin. The existing ARM job checks both historical
+3.5.13 and current 3.5.18. No new workflow, matrix or framework is added.
+
+Ubuntu 24.04 also installs the hash-pinned published TWPM 2.0.0 pair with
+verified Telemt 3.5.16. The offline bootstrap uses the candidate files in
+place of an unpublished release. It verifies state and process continuity
+before a real Universal Update to 3.5.18, an equal Update and link verification.
 
 Existing QEMU historical update, rollback and hard-power-loss assertions remain
 3.5.12 -> 3.5.13. After completing them, the same disposable guest performs a real
-Fresh Install 3.5.16, writes baseline receipt/generation/gate, starts the service,
+Fresh Install 3.5.18, writes baseline receipt/generation/gate, starts the service,
 verifies WEB/Check and repeats Install without changing managed controls.
-Equal-version Update on 3.5.16 must preserve the running process and receipt
+Equal-version Update on 3.5.18 must preserve the running process and receipt
 for both SNI and Direct HTTPS. Only
 DNS/GitHub transport is adapted; the certificate is an independently trusted local
-fixture. `TWM_FRESH_3516_OK` is required by the host evidence checker.
+fixture. `TWM_FRESH_3518_OK` is required by the host evidence checker.
 
 `test_baseline_versions.py` covers both architectures and both validators, crossed
 or unknown identities, exact-hash creation, read-only receiptless recognition and
-explicit migration for both versions. State schemas and historical evidence remain
+explicit migration for all three versions. State schemas and historical evidence remain
 unchanged. No public VPS, live ACME issuance or real Telegram client result is
 implied by these isolated checks.
 
@@ -704,7 +713,7 @@ mocked. Refusals inside `certificate_renewal_contract` are unchanged.
 
 Generated-config tests accept both the new `[general.links] show = []` and legacy
 configuration through `runtime-contract` without rewriting either file. Existing
-`runtime.sh` additionally runs official Telemt 3.5.16 with each configuration in
+`runtime.sh` additionally runs official Telemt 3.5.18 with each configuration in
 an isolated network namespace: fresh service output must contain no WEB link,
 while the legacy positive control must start, serve HTTP and print a link.
 Captured stdout/stderr remain private; only fixed results are printed. This

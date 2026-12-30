@@ -7,7 +7,7 @@ import re
 import subprocess
 
 FAST = ('static', 'regression')
-SYSTEM = {'system26': '26.04', 'system24': '24.04'}
+SYSTEM = {'system26': '26.04', 'system24': '24.04', 'debian13': 'debian13'}
 FULL_ONLY = ('uninstall_standard_1', 'uninstall_includes_1', 'nginx_1', 'nginx_2',
              'lifecycle', 'telemt', 'uninstall_standard_2', 'uninstall_includes_2',
              *SYSTEM, 'arm')

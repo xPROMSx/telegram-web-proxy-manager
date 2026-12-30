@@ -2691,22 +2691,27 @@ class UpdateProgress:
 # helper with the older parser APIs; bootstrap continues to install one pair.
 UPDATE_SCHEMA = 1
 UPSTREAM_REPOSITORY = dict(id=1125007401, full_name='telemt/telemt')
-UPDATE_MANAGER_VERSION = '2.0.0'
-BASELINE_VERSION = '3.5.16'
-BASELINE_COMMIT = '84e5b827a6619fb2e09ad3d09f253cdffe04bc2f'
+UPDATE_MANAGER_VERSION = '2.1.0'
+BASELINE_VERSION = '3.5.18'
+BASELINE_COMMIT = '70e3eccf4f67c69ff7c43c59b5d8000c1a14c046'
 BASELINE_HASHES = {
-    'x86_64': ('e6f46b2f3becf29bfd555cec8a059e429f7c082c1af402499b3a7940cf8ebd34',
-               '1954f18faeb9f5838e9444880f2ffb00704c6bd5b2836bc86dd64611537d49b8'),
-    'aarch64': ('1e1bc87f05923b9673cbbaf34a3e50f7fdcf7d496cd24efcdb34c278ed18a659',
-                'ebaec212fd5556ceca7fb0fcc4d3d23c01a8883d20a4cbc567219022d57c2a0b')}
-# Only these two reviewed identities may create/adopt baseline receipts.
-# Historical 3.5.12 records retain their original identifiers and hash policy.
+    'x86_64': ('16abb06714e39a55b53adda8da120edab7d69b260086b26036ad1c764656b7c5',
+               '6a714177343b17bb5839466f7f43490c85fe7172b51e79364055790ec65c8feb'),
+    'aarch64': ('efc194e992322bb3ff59151b66c28d71ede1b61e2c79cdad3d631157d86dcc7b',
+                '37bc908cc72903ee82bf0325cdad2c57f15390228ba03d18ab63a8f15885070b')}
+# Only these reviewed identities may create/adopt baseline receipts.
+# Historical records retain their original identifiers and hash policy.
 REVIEWED_BASELINES = {
     '3.5.12': ('c4555e25f39dd5be200ccf6353f7d82bfcf89131', {
         'x86_64': ('92bfaa6177d87790bae79caea08d8ddddd0ca3ebc95545c1d62374897592c6c3',
                    '53da315a9f61975913235f72c4adb413313089b966ffcca700653b4663d3d964'),
         'aarch64': ('16bfd0e78b746171b0434c935ca953358c88b43cfb0091d7b74cb982424202a3',
                     '308271c73ece5d748aeab21680c10c2bea153ba29c83135b1b84aa79a394173c')}),
+    '3.5.16': ('84e5b827a6619fb2e09ad3d09f253cdffe04bc2f', {
+        'x86_64': ('e6f46b2f3becf29bfd555cec8a059e429f7c082c1af402499b3a7940cf8ebd34',
+                   '1954f18faeb9f5838e9444880f2ffb00704c6bd5b2836bc86dd64611537d49b8'),
+        'aarch64': ('1e1bc87f05923b9673cbbaf34a3e50f7fdcf7d496cd24efcdb34c278ed18a659',
+                    'ebaec212fd5556ceca7fb0fcc4d3d23c01a8883d20a4cbc567219022d57c2a0b')}),
     BASELINE_VERSION: (BASELINE_COMMIT, BASELINE_HASHES)}
 LEGACY_RELEASES = {
     286377748: ('2.0.0.1', '2026-02-14T13:29:46Z'),

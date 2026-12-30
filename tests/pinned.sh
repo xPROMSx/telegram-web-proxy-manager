@@ -4,7 +4,7 @@ set -Eeuo pipefail
 cd -- "$(dirname -- "$0")/.."
 # shellcheck source=telemt-web-manager.sh
 source ./telemt-web-manager.sh
-[[ $SUPPORTED_TELEMT_VERSION == 3.5.16 ]]
+[[ $SUPPORTED_TELEMT_VERSION == 3.5.18 ]]
 if [[ ${1:-} == --versions ]]; then
     [[ -n ${TELEMT_TEST_EVIDENCE_DIR:-} ]]
     for layer in upstream staging runtime; do

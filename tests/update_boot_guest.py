@@ -10,6 +10,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import platform
 import pwd
 import re
 import secrets
@@ -139,7 +140,7 @@ WantedBy=multi-user.target
     if 'VERSION_ID="26.04"' in Path('/etc/os-release').read_text():
         assert nginx_title.endswith(' -c /etc/nginx/nginx.conf'), 'real Nginx master lacks the exact standard -c path'
     else:
-        assert ' -c ' not in nginx_title, 'Ubuntu 24.04 compatibility case must retain stock no -c launch'
+        assert ' -c ' not in nginx_title, 'Stock package must retain stock no -c launch'
     assert bash('nginx_runtime_identity && printf ok')==b'ok', 'production Nginx runtime identity rejected the real master/listener'
     print('TWM_REAL_NGINX_IDENTITY_OK '+nginx_title,flush=True)
     s.update_run(['systemctl','enable','--now','telemt.service'],timeout=100)
@@ -190,6 +191,9 @@ def assert_running(version):
 
 
 def measured_update(engine,case):
+    upgrade=case=='upgrade'
+    origin,target=('3.5.16',s.BASELINE_VERSION) if upgrade else ('3.5.12','3.5.13')
+    assert engine.local_receipt(allow_legacy=True)['installed_version']==origin
     # Observe the production controller. Ready means the first verified process
     # and listener after each stop, not an external client availability sample.
     stops=[]; ready=[]
@@ -200,23 +204,23 @@ def measured_update(engine,case):
         def identity(self,receipt):
             process=super().identity(receipt)
             if len(ready)<len(stops):
-                assert receipt['installed_version']=='3.5.13'
+                assert receipt['installed_version']==target
                 ready.append((time.monotonic(),process['invocation']))
             return process
 
     engine.systemd=TimedSystemd(layout)
-    engine.releases=RecordedReleases()
+    engine.releases=RecordedReleases('fresh-x86_64' if upgrade else 'x86_64')
     with s.update_exclusive_lock(layout,inherit=False):
         start=time.monotonic()
         engine.update()
         end=time.monotonic()
     stop,restart=stops
     (active,first),(running,second)=ready
-    verified=assert_running('3.5.13')
+    verified=assert_running(target)
     assert first!=second and second==verified.systemd.show()['InvocationID']
     journal=engine.journal.read()
     assert journal['phase']=='COMMITTED' and journal['normalized']
-    print(f'TWM_UPDATE_TIMING {case} 3.5.12 -> 3.5.13 seconds total={end-start:.3f} prepare={stop-start:.3f} '
+    print(f'TWM_UPDATE_TIMING {case} {origin} -> {target} seconds total={end-start:.3f} prepare={stop-start:.3f} '
           f'stop_to_ready={active-stop:.3f} first_checks={restart-active:.3f} restart_to_ready={running-restart:.3f} '
           f'final_checks_and_commit={end-running:.3f}',flush=True)
     return journal
@@ -343,10 +347,46 @@ check_manager
         assert result==0 and screen.count(s.update_read(layout.state/'web-link.txt').strip())==1
 
     install=['bash','-c',code,'fresh-guest',manager,str(source)]
+    if 'VERSION_ID="24.04"' in Path('/etc/os-release').read_text():
+        # Use the real published pair and the same bootstrap transaction for both
+        # installations. Only release discovery and transport are offline.
+        def bootstrap(directory,version):
+            cli(['bash','-c','''source "$1"
+resolve_manager_repository() { :; }
+resolve_manager_release() { MANAGER_TAG=$tag; }
+download_manager_pair() {
+    cp "$pair/telemt-web-manager.sh" "$pair/lib/safety.py" "$BOOTSTRAP_TMP/"
+}
+pair=$2 tag=v$3
+if [[ $tag == v2.0.0 ]]; then bootstrap_main --no-start --version "$tag"; else bootstrap_main --no-start; fi
+''','offline',str(ROOT/'install.sh'),str(directory),version],60)
+        bootstrap('/root/previous','2.0.0')
+        cli([*install[:-1],str(ARTIFACTS/'previous/candidate')],900)
+        # The published pair ran its own Check above. Candidate route_health
+        # requires the matching candidate shell after the atomic pair swap.
+        previous=s.UpdateEngine()
+        assert previous.local_receipt()['manager_version']=='2.0.0'
+        controls=previous.immutable()
+        canary=layout.data/'upgrade-canary'
+        s.update_write(canary,b'preserved')
+        records=[layout.binary,layout.receipt,layout.generation,layout.journal,canary]
+        hashes=[s.update_hash(path) for path in records]
+        process=previous.systemd.identity(previous.local_receipt())
+        bootstrap(ROOT,s.UPDATE_MANAGER_VERSION)
+        previous=assert_running('3.5.16')
+        assert [s.update_hash(path) for path in records]==hashes and previous.immutable()==controls
+        assert process==previous.systemd.identity(previous.local_receipt())
+        cli(['telegram-web-proxy-manager','--check'],240)
+        measured_update(previous,'upgrade')
+        assert previous.immutable()==controls and s.update_read(canary)==b'preserved'
+        equal_update(previous)
+        verify_link()
+        cli([manager,'--uninstall','--confirm-uninstall'],180)
+        print('TWM_UPGRADE_OK published 2.0.0, manager only, then Telemt Update and equal Update',flush=True)
     cli(install,900)
     verify_link()
     receipt=s.UpdateReceipt.read(layout.receipt)
-    assert receipt['installed_version']=='3.5.16' and receipt['origin']=='reviewed-baseline'
+    assert receipt['installed_version']=='3.5.18' and receipt['origin']=='reviewed-baseline'
     engine=s.UpdateEngine(); engine.ownership(); engine.systemd.identity(receipt); engine.systemd.path_health()
     keepalive=subprocess.run(['python3',str(ROOT/'tests/nginx_keepalive_fixture.py'),str(layout.config),s.SITE_ROOT],
                              capture_output=True,timeout=120)
@@ -356,11 +396,11 @@ check_manager
     # quota readback. Historical 3.5.12 -> 3.5.13 activation remains unchanged.
     s.update_private_directory(layout.stash)
     private=layout.stash/'.fresh-http-isolation'; private.mkdir(mode=0o700)
-    engine.isolation.run(engine.isolation.prepare(private/'precheck',layout.binary),'3.5.16')
+    engine.isolation.run(engine.isolation.prepare(private/'precheck',layout.binary),'3.5.18')
     probe=engine.isolation.prepare(private/'root',layout.binary)
-    engine.isolation.run(probe,'3.5.16',rehearsal=True)
+    engine.isolation.run(probe,'3.5.18',rehearsal=True)
     engine.discard_private(private)
-    print('TWM_FRESH_HTTP_ISOLATION_OK official 3.5.16, immutable TOML/site, private origin, WEB/restart/quota',flush=True)
+    print('TWM_FRESH_HTTP_ISOLATION_OK official 3.5.18, immutable TOML/site, private origin, WEB/restart/quota',flush=True)
     before=engine.immutable()
     preserved=(layout.binary,layout.receipt,layout.journal,layout.generation,
                layout.data/'.telemt-web-manager-generation.json',
@@ -372,7 +412,7 @@ check_manager
     assert {path:s.update_hash(path) for path in preserved}==identities
     equal_update(engine)
     assert engine.immutable()==before and {path:s.update_hash(path) for path in preserved}==identities
-    print('TWM_FRESH_3516_OK actual Install/state/systemd/WEB/Check/idempotent rerun, equal Update preserved process',flush=True)
+    print('TWM_FRESH_3518_OK actual Install/state/systemd/WEB/Check/idempotent rerun, equal Update preserved process',flush=True)
 
     # Return the disposable guest to its package HTTP profile. Convert only
     # the locally trusted test lineage to a webroot fixture (offline ACME).
@@ -485,8 +525,11 @@ check_manager
 def main():
     global ROOT
     ROOT=Path('/mnt/source')
-    print('TWM_REAL_BOOT '+Path('/etc/os-release').read_text().split('VERSION_ID=')[1].splitlines()[0]+
-          ' PID1='+Path('/proc/1/comm').read_text().strip(),flush=True)
+    release=platform.freedesktop_os_release()
+    kernel=platform.release()
+    print('TWM_REAL_BOOT',release['ID'],release['VERSION_ID'],kernel.split('-')[-1],platform.machine(),
+          'PID1='+Path('/proc/1/comm').read_text().strip(),kernel,flush=True)
+    bash('preflight --install')
     if not PHASE.exists():
         # Reuse the private-port fixture on each real distro's stock Nginx.
         result=subprocess.run(['bash',str(ROOT/'tests/nginx.sh')],capture_output=True,timeout=120)

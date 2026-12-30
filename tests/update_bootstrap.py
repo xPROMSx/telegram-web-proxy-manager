@@ -35,13 +35,13 @@ class BootstrapBarrier(unittest.TestCase):
         paths=[f.launcher,f.launcher.with_name('telegram-web-proxy-manager'),*f.destination.rglob('*')]
         return {str(p):(p.stat().st_uid,p.stat().st_gid,p.stat().st_mode,
                        p.read_bytes() if p.is_file() else None) for p in paths if p.exists()}
-    def candidate_version(self,f,version,previous='2.0.0'):
+    def candidate_version(self,f,version,previous='2.1.0'):
         for name,old,new in (('telemt-web-manager.sh','SCRIPT_VERSION='+previous,'SCRIPT_VERSION='+version),
                             ('safety.py',"UPDATE_MANAGER_VERSION = '"+previous+"'","UPDATE_MANAGER_VERSION = '"+version+"'")):
             path=f.source/name; text=path.read_text()
             self.assertEqual(text.count(old),1,'version mutation must change the candidate')
             path.write_text(text.replace(old,new))
-    def invoke(self,f,success=False,tag='v2.0.0',explicit=''):
+    def invoke(self,f,success=False,tag='v2.1.0',explicit=''):
         code=('source "$1"; BOOTSTRAP_TMP=$2; INSTALL_DIR=$3; LAUNCHER=$4; BOOTSTRAP_LOCK=$5; '
               'MANAGER_TAG=$6; VERSION=$7; MANAGER_STATE=$8; MANAGER_SYSTEMD_ROOT=$9; commit_manager_pair')
         result=subprocess.run(['bash','-c',code,'fixture',str(ROOT/'install.sh'),str(f.source),
@@ -178,7 +178,8 @@ class BootstrapBarrier(unittest.TestCase):
 def verify_reviewed_bootstrap(artifacts):
     """Real terminal baseline records/ELFs; manager candidates remain data only."""
     for version, binary in (('3.5.12',Path(artifacts)/'baseline'),
-                            ('3.5.16',Path(artifacts)/'fresh-x86_64/candidate')):
+                            ('3.5.16',Path(artifacts)/'previous/candidate'),
+                            (s.BASELINE_VERSION,Path(artifacts)/'fresh-x86_64/candidate')):
         case=BootstrapBarrier('test_supported_terminal_contract_commits_without_candidate_execution')
         try:
             f=case.fixture()

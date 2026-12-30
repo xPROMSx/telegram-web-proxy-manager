@@ -1,8 +1,29 @@
 # Upstream audit
 
-Supported Telemt: **3.5.16** (fresh Install baseline).
+Supported Telemt: **3.5.18** (fresh Install baseline).
 
 ## Current Fresh Install baseline
+
+The [3.5.18 release](https://github.com/telemt/telemt/releases/tag/3.5.18)
+is stable (release ID `501470931`, published 2026-12-28T21:02:40Z). On
+30 December 2026 the verified annotated tag
+`d3ca1696c3c406e5aa74622b1e799add6cd4d2d1` resolved to commit
+`70e3eccf4f67c69ff7c43c59b5d8000c1a14c046`. Both official GNU archives
+contained one regular file named `telemt`. Metadata, checksum sidecars and
+downloaded bytes agreed before execution.
+
+| GNU target | Asset ID | Archive SHA256 | Extracted ELF SHA256 |
+| --- | --- | --- | --- |
+| x86_64 | 960871187 | `16abb06714e39a55b53adda8da120edab7d69b260086b26036ad1c764656b7c5` | `6a714177343b17bb5839466f7f43490c85fe7172b51e79364055790ec65c8feb` |
+| aarch64 | 960871155 | `efc194e992322bb3ff59151b66c28d71ede1b61e2c79cdad3d631157d86dcc7b` | `37bc908cc72903ee82bf0325cdad2c57f15390228ba03d18ab63a8f15885070b` |
+
+[3.5.17](https://github.com/telemt/telemt/releases/tag/3.5.17) expands the
+control API. The [changes through 3.5.18](https://github.com/telemt/telemt/compare/3.5.16...3.5.18)
+include configuration reload, quota handling, TLS profile retries and
+experimental MSS settings. TWPM leaves the API disabled, retains its own
+controlled restart and makes no TOML changes for these features.
+
+## Retained 3.5.16 baseline
 
 Independently downloaded and verified on 4 November 2026 from the official stable
 [3.5.16 release](https://github.com/telemt/telemt/releases/tag/3.5.16), published
@@ -12,6 +33,7 @@ extraction. The annotated tag is GitHub verified/valid. No x86_64-v3 asset is us
 
 | Identity | Value |
 | --- | --- |
+| GNU archive asset IDs (x86_64, aarch64) | `695266457`, `695266460` |
 | Source commit | `84e5b827a6619fb2e09ad3d09f253cdffe04bc2f` |
 | Annotated tag | `210883304cae6a9aed583631634081087baaa4da` |
 | x86_64 GNU archive SHA256 | `e6f46b2f3becf29bfd555cec8a059e429f7c082c1af402499b3a7940cf8ebd34` |
@@ -19,13 +41,13 @@ extraction. The annotated tag is GitHub verified/valid. No x86_64-v3 asset is us
 | Extracted x86_64 ELF SHA256 | `1954f18faeb9f5838e9444880f2ffb00704c6bd5b2836bc86dd64611537d49b8` |
 | Extracted aarch64 ELF SHA256 | `ebaec212fd5556ceca7fb0fcc4d3d23c01a8883d20a4cbc567219022d57c2a0b` |
 
-The two explicit reviewed baselines are 3.5.12 and 3.5.16. Receipts retain their
+Reviewed baselines are 3.5.12, 3.5.16 and 3.5.18. Receipts retain their
 original version/commit/archive/ELF identities; creation or receiptless recognition
 requires an exact known binary hash, never version output alone. The independent
-bootstrap validator accepts both unchanged schema-1 records. No installed state is
+bootstrap validator accepts all three unchanged schema-1 records. No installed state is
 rewritten merely by updating the manager. Historical 3.5.12 -> 3.5.13 update/boot
 fixtures remain separate from current Fresh artifacts; current ARM parser checks
-also cover 3.5.16. Universal Update still discovers the highest official stable
+also cover 3.5.18. Universal Update still discovers the highest official stable
 compatible release and refuses downgrade, without a Fresh-version restriction.
 
 Telemt 3.5.16 healthcheck permits missing static files. The manager retains its
@@ -45,7 +67,7 @@ the isolated real HTTPS/WEB fixture: sixteen live authenticated sessions,
 concurrent uplinks, HTTP 503 for a seventeenth, healthy existing sessions and
 successful reuse of a closed slot. This measures admission behavior, not load
 capacity or throughput. The same regression runs in the existing runtime and
-Ubuntu system suites through `tests/nginx_keepalive_fixture.py`.
+system suites through `tests/nginx_keepalive_fixture.py`.
 
 ## Retained historical 3.5.12 baseline
 
@@ -220,7 +242,7 @@ new downloaded release. These labels and future-version acceptance fixtures have
 been corrected. Healthcheck with API disabled loads config; it does not prove a
 running listener. [Complete CI truth table](CI-COVERAGE.md).
 
-The smoke runs the verified current 3.5.16 process in a new Linux network namespace with
+The smoke runs the verified current 3.5.18 process in a new Linux network namespace with
 real helpers and CAP_NET_ADMIN; verifies PID-owned socket and actual HTTP 200/index,
 proves owned chains absent before startup and rechecks listener/HTTP after a
 measured >=10-second readiness dwell (covering the old 1/2/4-second retries).
@@ -247,7 +269,7 @@ maintenance process check, never a moving production download dependency.
 
 The following path/security inventory records the earlier 3.5.9 source review.
 It is historical source evidence, not the current download policy or a promise of
-future release compatibility. The retained 3.5.12 evidence and current 3.5.16 healthcheck/runtime smoke add
+future release compatibility. The retained 3.5.12 evidence and current 3.5.18 healthcheck/runtime smoke add
 release-specific evidence. Successful 0.1.2 VPS acceptance under systemd on Ubuntu
 26.04.1 LTS x86_64 is recorded in the [technical live acceptance history](CI-COVERAGE.md#owner-live-acceptance-history);
 the historical source review and CI do not establish other deployment combinations.
