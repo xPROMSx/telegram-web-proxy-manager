@@ -5,13 +5,21 @@
 `tests/ci_plan.py` classifies the exact PR head or main push, including deletions
 and both sides of renames. Draft PRs follow the same rules as other PRs.
 
-- External PRs, PR branches starting with `full/`, unknown paths or events,
-  invalid revisions and empty or unreadable diffs select `FULL`.
-- Only regular, non-executable files in the eight existing READMEs and `docs/**`
-  qualify for `DOCS_ONLY`. See the allowlist in `tests/ci_plan.py`.
-- Ordinary same-repository product PRs, including unit tests, use `FAST`.
-  Changes to CI infrastructure or policy in a PR require `FULL`. A normal
-  push of the reviewed changes to main uses `FAST` even for CI changes.
+Only regular, non-executable files in the eight existing READMEs and
+`docs/**` qualify as documentation. All other paths, including new files,
+tests, infrastructure and policy, follow the same route.
+
+- External PRs require FULL regardless of the branch, files or message.
+- For internal PRs, Git reads the trailer block of the exact head commit.
+  One `TWPM-CI: local` selects FAST or DOCS_ONLY, even on `full/`.
+  One `TWPM-CI: github` selects FULL on any branch.
+- Without a trailer, `full/` selects FULL. Other internal branches allow
+  DOCS_ONLY and require a route for any other change.
+- Main pushes ignore trailers and select DOCS_ONLY for documentation or
+  FAST with Regression for everything else, including a squash or merge.
+- Missing PR origin or branch, invalid revisions, unknown events, Git errors,
+  empty or malformed diffs, and ambiguous or invalid internal PR trailers
+  fail Scope and Required. A failed plan launches no integration or system jobs.
 
 | GitHub jobs | DOCS_ONLY | FAST PR | FAST main | FULL |
 | --- | --- | --- | --- | --- |
@@ -25,12 +33,12 @@ Scope, identity and Static start independently. Selected Contracts, Regression,
 integration and system jobs start after Scope on separate runners. A new commit
 cancels older runs of the same PR. Separate groups protect other PRs and each
 main push. `CI / Required` recomputes the mode from the event, PR origin and
-branch, revisions and diff, then checks every job result against the event
-and mode. Only the skips in the table are allowed. Before merge on the DPHOME
-product route, manually match [local FULL evidence](OPERATIONS.md#tests)
-to the passing FAST commit. GitHub cannot verify that evidence. Choose
-`full/` before opening a PR from Codex Cloud or without local FULL.
-Hosted FULL needs no second local FULL.
+branch, revisions, diff and applicable trailer, then checks every job result.
+Only the skips in the table are allowed. On DPHOME, verify FAST before and
+after running [local FULL](OPERATIONS.md#tests) on the final commit, then
+push. Before merge the owner verifies complete local evidence on the exact
+passing FAST SHA. GitHub cannot attest those results. Codex Cloud uses
+hosted FULL without a second local run.
 
 Contracts runs the five non-root bootstrap, preflight, version, runtime
 contract and lock scripts on the stock runner. Regression runs root discovery,
@@ -336,7 +344,7 @@ These orchestration fixtures do not claim live systemd lifecycle, host firewall
 coexistence, public ACME issuance/renewal or Telegram client acceptance. The
 unchanged separate real runtime/Nginx tests cover their existing narrower
 contracts. Cloud root emulation cannot substitute for native root UID/GID checks;
-hosted Actions must run the new suite without skip/fallback/continue-on-error.
+the selected FULL environment must run this suite without skips, fallback or continue-on-error.
 
 The live-runtime race regressions use a synchronous Python child after completed
 ownership validation and before service stop. The child proves the service is

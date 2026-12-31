@@ -41,97 +41,20 @@ class PlanTests(unittest.TestCase):
                 with self.subTest(paths=paths): self.assertFalse(ci_plan.paths_plan(paths))
         self.assertFalse(ci_plan.paths_plan([]))
 
-    def test_real_git_diff_includes_deleted_and_renamed_runtime_paths(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            def git(*args):
-                return subprocess.check_output(['git', *args], cwd=root, stderr=subprocess.DEVNULL).decode().strip()
-            git('init'); git('config', 'user.email', 'ci@example.invalid'); git('config', 'user.name', 'CI')
-            (root/'README.md').write_text('first'); git('add', '.'); git('commit', '-m', 'base')
-            base = git('rev-parse', 'HEAD')
-            (root/'README.md').write_text('second'); git('commit', '-am', 'docs')
-            head = git('rev-parse', 'HEAD')
-            self.assertEqual(ci_plan.classify(base, head, 'pull_request', root, True, 'docs')['mode'], 'DOCS_ONLY')
-            for name in ('README_AR.md', 'README_ZH_CN.md'):
-                (root/name).write_text('translated documentation')
-            git('add', '.'); git('commit', '-m', 'translations')
-            self.assertEqual(ci_plan.classify(base, git('rev-parse', 'HEAD'), 'pull_request', root, True, 'docs')['mode'], 'DOCS_ONLY')
-            (root/'runtime.sh').write_text('runtime'); git('add', '.'); git('commit', '-m', 'runtime')
-            base = git('rev-parse', 'HEAD')
-            (root/'docs').mkdir(); (root/'runtime.sh').rename(root/'docs/moved.md')
-            git('add', '-A'); git('commit', '-m', 'rename')
-            self.assertEqual(ci_plan.classify(base, git('rev-parse', 'HEAD'), 'push', root)['mode'], 'FULL')
-
-    def test_real_event_policy_and_gate_rechecks_wrong_mode(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            def git(*args):
-                return subprocess.check_output(['git', *args], cwd=root, stderr=subprocess.DEVNULL).decode().strip()
-            git('init')
-            git('config', 'user.email', 'ci@example.invalid')
-            git('config', 'user.name', 'CI')
-            git('commit', '--allow-empty', '-m', 'base')
-            base = git('rev-parse', 'HEAD')
-            for path, expected, push in (
-                    ('docs/guide.md', 'DOCS_ONLY', 'DOCS_ONLY'),
-                    ('lib/safety.py', 'FAST', 'FAST'),
-                    ('tests/test_safety.py', 'FAST', 'FAST'),
-                    ('tests/test_ci.py', 'FULL', 'FAST'),
-                    ('tests/uninstall.sh', 'FULL', 'FAST'),
-                    ('.github/workflows/checks.yml', 'FULL', 'FAST'),
-                    ('AGENTS.md', 'FULL', 'FAST'),
-                    ('unknown', 'FULL', 'FULL')):
-                file = root/path
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text('test')
-                git('add', '.')
-                git('commit', '-m', path)
-                head = git('rev-parse', 'HEAD')
-                with self.subTest(path=path):
-                    for internal, branch, mode in ((True, 'fix/1', expected), (True, 'full/1', 'FULL'),
-                                                   (False, 'fix/1', 'FULL'), (True, '', 'FULL')):
-                        self.assertEqual(ci_plan.classify(base, head, 'pull_request', root, internal, branch)['mode'], mode)
-                    self.assertEqual(ci_plan.classify(base, head, 'push', root)['mode'], push)
-                    self.assertEqual(ci_plan.classify(head, head, 'push', root)['mode'], 'FULL')
-                base = head
-            (root/'lib/safety.py').unlink()
-            git('commit', '-am', 'deleted product file')
-            head = git('rev-parse', 'HEAD')
-            for event in ('pull_request', 'push'):
-                for regression in ('success', 'skipped'):
-                    needs = {j: {'result': 'skipped' if j in ci_plan.FULL_ONLY else 'success'}
-                             for j in ci_plan.REQUIRED}
-                    needs['regression']['result'] = regression
-                    env = dict(os.environ, CI_EVENT=event, CI_BASE=base, CI_HEAD=head, CI_INTERNAL='true',
-                               CI_BRANCH='fix/1', CI_MODE='FAST', CI_NEEDS=json.dumps(needs))
-                    result = subprocess.run(['python3', str(ROOT/'tests/ci_plan.py'), 'gate'], cwd=root,
-                                            env=env, capture_output=True)
-                    self.assertEqual(result.returncode == 0, (event == 'push') == (regression == 'success'))
-            base = head
-            (root/'docs/guide.md').chmod(0o755)
-            git('commit', '-am', 'executable')
-            head = git('rev-parse', 'HEAD')
-            self.assertEqual(ci_plan.classify(base, head, 'push', root)['mode'], 'FULL')
-            needs = {j: {'result': 'skipped' if j in ci_plan.FULL_ONLY else 'success'} for j in ci_plan.REQUIRED}
-            env = dict(os.environ, CI_MODE='FAST', CI_NEEDS=json.dumps(needs),
-                       CI_EVENT='push', CI_BASE=base, CI_HEAD=head)
-            result = subprocess.run(['python3', str(ROOT/'tests/ci_plan.py'), 'gate'], cwd=root,
-                                    env=env, capture_output=True)
-            self.assertNotEqual(result.returncode, 0)
-
-    def test_uncertainty_never_selects_docs(self):
+    def test_uncertainty_refuses_all_modes(self):
         for base, head, event in (('', 'a'*40, 'push'), ('0'*40, 'a'*40, 'push'),
                                   ('bad', 'a'*40, 'pull_request'), ('a'*40, '', 'push'),
                                   ('a'*40, 'b'*40, 'unknown')):
-            self.assertEqual(ci_plan.classify(base, head, event)['mode'], 'FULL')
-        with patch.object(subprocess, 'check_output', side_effect=subprocess.CalledProcessError(1, 'git')):
-            self.assertEqual(ci_plan.classify('a'*40, 'b'*40, 'pull_request', '.', True, 'fix/1')['mode'], 'FULL')
-
+            with self.subTest(base=base, event=event), self.assertRaises(ValueError):
+                ci_plan.classify(base, head, event, internal=True, branch='fix/1')
+        for failure in (subprocess.CalledProcessError(1, 'git'), subprocess.TimeoutExpired('git', 15),
+                        OSError(), [b'c'*40]):
+            with patch.object(subprocess, 'check_output', side_effect=failure), self.assertRaises(ValueError):
+                ci_plan.classify('a'*40, 'b'*40, 'pull_request', '.', True, 'fix/1')
         for raw in (b'', b'\0', b'bad\0docs/a.md\0', b'bad\0docs/a.md', b'\xff'):
             with patch.object(subprocess, 'check_output', side_effect=[b'a'*40, b'b'*40, raw]):
-                self.assertEqual(ci_plan.classify('a'*40, 'b'*40, 'push')['mode'], 'FULL')
-        self.assertEqual(ci_plan.mode_for(['README.md', 'install.sh'], 'pull_request'), 'FAST')
-        self.assertEqual(ci_plan.mode_for(['README.md', 'unknown'], 'push'), 'FULL')
+                with self.assertRaises(ValueError):
+                    ci_plan.classify('a'*40, 'b'*40, 'push')
 
     def test_gate_matrix_from_registered_jobs(self):
         # Independent of the planner's job constants and skip logic.
@@ -156,12 +79,142 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(ci_plan.gate(None, event, healthy))
         self.assertFalse(ci_plan.gate('FULL', event, []))
 
-    def test_gate_command_exit_status_is_fail_closed(self):
-        for raw, mode in (('{', 'FULL'), ('{}', 'FULL'), ('{}', 'DOCS_ONLY'), ('{}', 'unknown')):
-            result = subprocess.run(['python3', str(ROOT/'tests/ci_plan.py'), 'gate'],
-                                    env=dict(os.environ, CI_MODE=mode, CI_NEEDS=raw), capture_output=True)
+
+class RouteTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.git('init')
+        self.git('config', 'user.email', 'ci@example.invalid')
+        self.git('config', 'user.name', 'CI')
+        self.base = self.commit('base', 'README.md')
+
+    def git(self, *args):
+        return subprocess.check_output(['git', *args], cwd=self.root, stderr=subprocess.DEVNULL, text=True).strip()
+
+    def commit(self, message, *paths):
+        for name in paths:
+            path = self.root/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('a') as stream:
+                stream.write('change\n')
+        self.git('add', '-A')
+        self.git('commit', '-m', message)
+        return self.git('rev-parse', 'HEAD')
+
+    def mode(self, head, branch='fix/1', internal=True, event='pull_request'):
+        return ci_plan.classify(self.base, head, event, self.root, internal, branch)['mode']
+
+    def test_local_and_main_paths(self):
+        for paths in [('install.sh',), ('lib/safety.py', 'tests/test_safety.py'), ('tests/acme.sh',),
+                      ('tests/uninstall.sh',), ('tests/update_boot_guest.py',), ('AGENTS.md',),
+                      ('tests/ci_plan.py', '.github/workflows/checks.yml'), ('tools/ci.py',),
+                      ('unknown',), ('README.md', 'install.sh'), ('tests/test_ci.py',)]:
+            head = self.commit('change\n\nTWPM-CI: local', *paths)
+            with self.subTest(paths=paths):
+                self.assertEqual(self.mode(head), 'FAST')
+                self.assertEqual(self.mode(head, 'full/twpm-ci-final'), 'FAST')
+                self.assertEqual(self.mode(head, event='push'), 'FAST')
+                self.assertEqual(self.mode(head, internal=False), 'FULL')
+            self.base = head
+
+    def test_exact_head_and_cloud_selection(self):
+        local = self.commit('first\n\nTWPM-CI: local', 'install.sh')
+        plain = self.commit('second', 'install.sh')
+        github = self.commit('third\n\nTWPM-CI: github', 'install.sh')
+        for branch in ('fix/1', 'codex/example'):
+            with self.subTest(branch=branch):
+                self.assertEqual(self.mode(github, branch), 'FULL')
+        self.assertEqual(self.mode(local, 'full/twpm-ci-final'), 'FAST')
+        self.assertEqual(self.mode(plain, 'full/task'), 'FULL')
+        self.assertEqual(self.mode(plain, internal=False), 'FULL')
+        self.assertEqual(self.mode(plain, event='push'), 'FAST')
+        self.assertEqual(self.mode(github, event='push'), 'FAST')
+        with self.assertRaises(ValueError):
+            self.mode(plain)
+        self.base = local
+        with self.assertRaises(ValueError):
+            self.mode(plain)
+
+    def test_documentation_modes_and_file_types(self):
+        doc = self.commit('docs', 'README.md', 'README_AR.md', 'README_ZH_CN.md', 'docs/a.md')
+        self.assertEqual(self.mode(doc), 'DOCS_ONLY')
+        self.assertEqual(self.mode(doc, event='push'), 'DOCS_ONLY')
+        self.assertEqual(self.mode(doc, internal=False), 'FULL')
+        self.assertEqual(self.mode(doc, 'full/docs'), 'FULL')
+        local = self.commit('docs\n\nTWPM-CI: local', 'README.md')
+        self.assertEqual(self.mode(local, 'full/docs'), 'DOCS_ONLY')
+        self.assertEqual(self.mode(local, internal=False), 'FULL')
+        self.assertEqual(self.mode(self.commit('docs\n\nTWPM-CI: github', 'README.md')), 'FULL')
+        self.base = self.git('rev-parse', 'HEAD')
+        (self.root/'docs/a.md').chmod(0o755)
+        executable = self.commit('mode\n\nTWPM-CI: local')
+        self.assertEqual(self.mode(executable), 'FAST')
+        self.assertEqual(self.mode(executable, event='push'), 'FAST')
+        self.base = executable
+        (self.root/'docs/link').symlink_to('a.md')
+        self.assertEqual(self.mode(self.commit('link\n\nTWPM-CI: local')), 'FAST')
+        self.base = self.commit('product', 'runtime.sh')
+        (self.root/'runtime.sh').rename(self.root/'docs/moved.md')
+        moved = self.commit('move\n\nTWPM-CI: local')
+        self.assertEqual(self.mode(moved), 'FAST')
+        self.assertEqual(self.mode(moved, event='push'), 'FAST')
+
+    def test_invalid_and_non_trailers(self):
+        for block in ('local\nTWPM-CI: local', 'local\nTWPM-CI: github', 'local\nTWPM-CI:',
+                      'github\ntwpm-ci: local', 'other', '', 'local\n continuation'):
+            head = self.commit('test\n\nTWPM-CI: ' + block, 'install.sh')
+            with self.subTest(block=block), self.assertRaises(ValueError):
+                self.mode(head, 'full/task')
+            self.assertEqual(self.mode(head, internal=False), 'FULL')
+        for message in ('TWPM-CI: local', 'title\n\nTWPM-CI: local\n\nordinary body'):
+            head = self.commit(message, 'install.sh')
+            with self.assertRaises(ValueError):
+                self.mode(head)
+
+    def test_cli_rechecks_origin_mode_and_results(self):
+        head = self.commit('local\n\nTWPM-CI: local', 'install.sh')
+        (self.root/'install.sh').unlink()
+        deleted = self.commit('delete\n\nTWPM-CI: local')
+        plain = self.commit('no route', 'tools/ci.py')
+        jobs = set(yaml.safe_load((ROOT/'.github/workflows/checks.yml').read_text())['jobs']) - {'required'}
+        common = {'scope', 'identity', 'static', 'contracts'}
+
+        def run(operation, mode, active, **changes):
+            needs = {j: {'result': 'success' if j in active else 'skipped'} for j in jobs}
+            env = dict(os.environ, CI_BASE=head, CI_HEAD=deleted, CI_INTERNAL='true', CI_BRANCH='fix/1',
+                       CI_EVENT='pull_request', CI_MODE=mode, CI_NEEDS=json.dumps(needs))
+            env.pop('GITHUB_OUTPUT', None)
+            env.update(changes)
+            return subprocess.run(['python3', str(ROOT/'tests/ci_plan.py'), operation], cwd=self.root,
+                                  env=env, capture_output=True)
+
+        for event in ('pull_request', 'push'):
+            for regression in (False, True):
+                active = common | ({'regression'} if regression else set())
+                result = run('gate', 'FAST', active, CI_EVENT=event)
+                self.assertEqual(result.returncode == 0, (event == 'push') == regression)
+        for raw, mode in (('{', 'FAST'), ('{}', 'FAST'), ('{}', 'FULL'), ('{}', 'DOCS_ONLY'), ('{}', 'unknown')):
+            result = run('gate', mode, common, CI_NEEDS=raw)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b'FAIL', result.stdout)
+        self.assertEqual(run('gate', 'FULL', jobs, CI_INTERNAL='false').returncode, 0)
+        self.assertNotEqual(run('gate', 'FAST', common, CI_INTERNAL='false').returncode, 0)
+        self.assertNotEqual(run('gate', 'FULL', jobs, CI_EVENT='push').returncode, 0)
+        self.assertNotEqual(run('gate', 'FULL', jobs).returncode, 0)
+        self.assertNotEqual(run('gate', 'FAST', common, CI_BRANCH='full/task', CI_HEAD=plain).returncode, 0)
+        self.assertEqual(run('gate', 'FULL', jobs, CI_BRANCH='full/task', CI_HEAD=plain).returncode, 0)
+        invalid = self.commit('change\n\nTWPM-CI: private-value', 'install.sh')
+        for changes in (dict(CI_HEAD=invalid), dict(CI_INTERNAL=''), dict(CI_INTERNAL='unknown'), dict(CI_BRANCH=''),
+                        dict(CI_HEAD=plain), dict(CI_HEAD=head), dict(CI_HEAD='f'*40), dict(CI_EVENT='unknown')):
+            with self.subTest(changes=changes):
+                for operation in ('classify', 'gate'):
+                    result = run(operation, 'FULL', jobs, **changes)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b'FAIL', result.stdout)
+                    self.assertNotIn(b'"mode"', result.stdout)
+                    self.assertNotIn(b'private-value', result.stdout + result.stderr)
 
 
 class ManifestTests(unittest.TestCase):
@@ -176,6 +229,14 @@ class ManifestTests(unittest.TestCase):
 
     def test_complete_current_inventory(self):
         self.assertEqual(ci_manifest.check()['orphan_tests'], 0)
+
+    def test_missing_origin_cannot_default_to_external(self):
+        path = self.root/'.github/workflows/checks.yml'
+        workflow = yaml.safe_load(path.read_text())
+        workflow['env']['CI_INTERNAL'] = '${{ github.event.pull_request.head.repo.full_name == github.repository }}'
+        path.write_text(yaml.safe_dump(workflow))
+        with self.assertRaises(AssertionError):
+            ci_manifest.check(self.root)
 
     def test_registered_platforms_and_contracts(self):
         entries = json.loads((ROOT/'tests/suites.json').read_text())['entrypoints']

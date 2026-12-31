@@ -27,7 +27,8 @@ def check(root=ROOT):
         'CI_BASE': '${{ github.event.pull_request.base.sha || github.event.before }}',
         'CI_HEAD': '${{ github.event.pull_request.head.sha || github.sha }}',
         'CI_EVENT': '${{ github.event_name }}',
-        'CI_INTERNAL': '${{ github.event.pull_request.head.repo.full_name == github.repository }}',
+        'CI_INTERNAL': ('${{ github.event.pull_request.head.repo.full_name && github.event.pull_request.head.sha && '
+                        'github.event.pull_request.head.repo.full_name == github.repository }}'),
         'CI_BRANCH': '${{ github.head_ref }}'}
     assert jobs['scope']['outputs'] == {'mode': '${{ steps.plan.outputs.mode }}'}
     assert jobs['required']['name'] == 'CI / Required'
