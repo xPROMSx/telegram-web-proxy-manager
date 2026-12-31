@@ -27,10 +27,11 @@ TWPM 会配置 HTTPS，生成伪装网站，并提供可直接在 Telegram 中�
 在 Telegram 中，打开专属链接即可连接代理。用浏览器访问代理域名时，看到的则是一个图文并茂的[多页面网站](#-伪装网站示例)。
 
 <div align="center">
-<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/#demo">
   <picture>
-    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
-    <img src="docs/assets/readme/premium-en.svg" width="900" alt="VPS PREMIUM MANAGER 整合了 3X-UI AUTO NGINX、XRAY AUTO LITE 和 Telegram Web Proxy Manager">
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/vpm-en-dark-mobile.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/vpm-en-light.png" />
+    <img src="docs/assets/readme/vpm-en-dark.png" width="900" alt="在浏览器中体验 VPS PREMIUM MANAGER 演示">
   </picture>
 </a>
 </div>
@@ -192,7 +193,7 @@ TWPM 会接入现有的基于域名的路由（SNI）。如果域名有 AAAA 记
 
 ## 💎 VPS PREMIUM MANAGER
 
-想通过一个菜单管理 3X-UI、Xray、Telegram 代理和 AdGuard Home？[VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) 整合了三个项目。订阅用户可提前体验重大更新，并在专属社区中获得支持。
+使用 [VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) 时，可以选择带网页管理面板的 3X-UI 或不带面板的 XRAY。两种方案都能添加 Telegram Proxy 和 AdGuard Home，也可以单独安装这两个应用。订阅用户可提前体验重大更新，并在专属社区中获得支持。
 
 ## 📖 文档
 
