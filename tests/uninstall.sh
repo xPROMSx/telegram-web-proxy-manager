@@ -20,8 +20,9 @@ common_b=(shared-webroot-direct shared-renewal-direct shared-variable-direct run
           preserve-legacy-http-includes)
 # Every other scenario exercises both profiles. Only part 2 uses verified ELFs.
 first=(change-domain-webroot preserve-webroot preserve-dual-webroot preserve-legacy-http
-       stopped expired delete delete-failure failure-A failure-B failure-C failure-D)
-second=(failure-groupdel failure-legacy failure-live-uid signal legacy-preserve missing malformed
+       stopped expired delete delete-failure failure-A failure-B failure-C failure-D
+       failure-groupdel failure-legacy)
+second=(failure-live-uid signal legacy-preserve missing malformed
         schema vhost site-change site-extra stream unit dropin symlink mount account foreign-state
         foreign-lineage shared-files lock runtime-churn runtime-churn-legacy runtime-churn-rollback
         runtime-refusals preserve-generation delete-generation failure-C-generation)

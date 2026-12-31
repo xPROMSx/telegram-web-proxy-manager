@@ -32,7 +32,10 @@ class ShardTests(unittest.TestCase):
         combined = []
         for profile in ([], ['--includes']):
             first, second = (cases('--part', number, *profile) for number in ('1', '2'))
-            self.assertEqual((len(first), len(second)), (21, 28))
+            self.assertEqual((len(first), len(second)), (23, 26))
+            self.assertEqual(first[-2:], ['failure-groupdel', 'failure-legacy'])
+            self.assertEqual([case for case in first + second if case not in independent],
+                             [case for case in all_cases if case not in independent])
             self.assertFalse(any(s.endswith('-generation') for s in first))
             self.assertEqual(len(set(first + second)), len(first + second))
             combined.extend(first + second)

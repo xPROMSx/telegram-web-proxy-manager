@@ -41,12 +41,12 @@ shared ACME, Fresh, rollback, account cleanup, bootstrap signals and the WEB-lin
 
 | Split suite | Part 1 | Part 2 |
 | --- | --- | --- |
-| Uninstall standard | 9 Direct and 12 standard | 28 standard |
-| Uninstall includes | 5 Direct, 3 standalone, `preserve-legacy-http-includes` and 12 includes | 28 includes |
+| Uninstall standard | 9 Direct and 14 standard | 26 standard |
+| Uninstall includes | 5 Direct, 3 standalone, `preserve-legacy-http-includes` and 14 includes | 26 includes |
 | Nginx | Shared renewal and Nginx tests, then legacy, webroot, v2.1.7 and v2.1.7-ipv4 | Both v2.1.7 no-Vision profiles, includes, includes-ipv4 and the v1.6.2 Nginx case |
 
 Each Uninstall profile runs all 40 fixture-dependent scenarios, split after
-`failure-D`. The other 18 create their own Nginx tree or copy a fixed fixture
+`failure-legacy`. The other 18 create their own Nginx tree or copy a fixed fixture
 without reading the selected profile. Their setup, operations and assertions
 are identical across profiles, so FULL runs them once. This covers 98 distinct
 cases from the original 116 executions. All eight full Nginx profiles exercise
