@@ -13,31 +13,37 @@ and both sides of renames. Draft PRs follow the same rules as other PRs.
   Changes to CI infrastructure or policy in a PR require `FULL`. A normal
   push of the reviewed changes to main uses `FAST` even for CI changes.
 
-| GitHub jobs | DOCS_ONLY | FAST | FULL |
-| --- | --- | --- | --- |
-| Plan / Scope, CI / Commit identity, CI / Static, CI / Required | Required | Required | Required |
-| CI / Regression | Skip | Required | Required |
-| Telemt, Lifecycle, four Uninstall parts, two Nginx parts | Skip | Skip | Required |
-| Ubuntu 26.04 and 24.04, Debian 13 amd64, ARM64 qemu-user | Skip | Skip | Required |
+| GitHub jobs | DOCS_ONLY | FAST PR | FAST main | FULL |
+| --- | --- | --- | --- | --- |
+| Plan / Scope, CI / Commit identity, CI / Static, CI / Required | Required | Required | Required | Required |
+| CI / Contracts | Skip | Required | Required | Required |
+| CI / Regression | Skip | Skip | Required | Required |
+| Telemt, Lifecycle, four Uninstall parts, two Nginx parts | Skip | Skip | Skip | Required |
+| Ubuntu 26.04 and 24.04, Debian 13 amd64, ARM64 qemu-user | Skip | Skip | Skip | Required |
 
-Scope, identity and Static start independently. Regression and the selected
+Scope, identity and Static start independently. Selected Contracts, Regression,
 integration and system jobs start after Scope on separate runners. A new commit
 cancels older runs of the same PR. Separate groups protect other PRs and each
-main push. `CI / Required` recomputes the mode and checks every expected job
-result, including each split part. Only the skips in the table are allowed.
-The gate cannot verify [local FULL evidence](OPERATIONS.md#tests).
+main push. `CI / Required` recomputes the mode from the event, PR origin and
+branch, revisions and diff, then checks every job result against the event
+and mode. Only the skips in the table are allowed. Before merge on the DPHOME
+product route, manually match [local FULL evidence](OPERATIONS.md#tests)
+to the passing FAST commit. GitHub cannot verify that evidence. Choose
+`full/` before opening a PR from Codex Cloud or without local FULL.
+Hosted FULL needs no second local FULL.
 
-Regression runs root discovery and shell contracts, bootstrap, preflight,
-versions, locks, transactions and the bootstrap recovery barrier. Static also
+Contracts runs the five non-root bootstrap, preflight, version, runtime
+contract and lock scripts on the stock runner. Regression runs root discovery,
+the remaining shell cases, transactions and the bootstrap recovery barrier. Static also
 runs the CI tests as a regular user. Telemt exercises pin verification, download,
 staging, real runtime, evidence parity and standalone conntrack. Lifecycle covers
-Fresh, rollback, account cleanup, bootstrap signals and the WEB-link PTY.
+shared ACME, Fresh, rollback, account cleanup, bootstrap signals and the WEB-link PTY.
 
 | Split suite | Part 1 | Part 2 |
 | --- | --- | --- |
 | Uninstall standard | 9 Direct and 12 standard | 28 standard |
 | Uninstall includes | 5 Direct, 3 standalone, `preserve-legacy-http-includes` and 12 includes | 28 includes |
-| Nginx | Shared ACME, renewal and Nginx tests, then legacy, webroot, v2.1.7 and v2.1.7-ipv4 | Both v2.1.7 no-Vision profiles, includes, includes-ipv4 and the v1.6.2 Nginx case |
+| Nginx | Shared renewal and Nginx tests, then legacy, webroot, v2.1.7 and v2.1.7-ipv4 | Both v2.1.7 no-Vision profiles, includes, includes-ipv4 and the v1.6.2 Nginx case |
 
 Each Uninstall profile runs all 40 fixture-dependent scenarios, split after
 `failure-D`. The other 18 create their own Nginx tree or copy a fixed fixture
@@ -45,7 +51,9 @@ without reading the selected profile. Their setup, operations and assertions
 are identical across profiles, so FULL runs them once. This covers 98 distinct
 cases from the original 116 executions. All eight full Nginx profiles exercise
 Fresh, idempotence, rollback, ACME and real Nginx. Both scripts still support
-a complete run without part selection.
+a complete run without part selection. Each Nginx part downloads each pinned
+source once into process memory, verifies the blob for every profile and
+renders separate fixture trees. Local source directories remain per profile.
 
 The two Uninstall part 2 jobs, all three system jobs and ARM64 each run
 `update_provenance.py` before using its artifacts. No mutable state crosses
@@ -57,7 +65,8 @@ The boot suite checks preflight and operation with those packages installed.
 ARM64 uses an independent qemu-user image.
 
 Hosted dependency steps and system/ARM image builds use the same APT helper.
-It logs index refresh, package download and local install separately. Each
+Static reuses ShellCheck 0.9+ and PyYAML 6+ when available. APT skips index
+translations for CI and logs refresh, download and local install separately. Each
 network phase allows one native retry and 15-second HTTP/HTTPS I/O timeouts.
 Each attempt has a 3-minute wall deadline for index refresh and a separate
 5-minute deadline for package download. The single reserve attempt uses the
@@ -241,8 +250,8 @@ checked by real Telemt healthcheck; actual SOCKS egress is not exercised by CI.
 
 `tests/acme.sh` exercises standalone and webroot issuance with the real planner,
 filesystem rollback, token probe logic and certificate validation. Curl, delays,
-Nginx/service operations and Certbot issuance are mocked. The suite runs under
-`Integration / Nginx` directly and through the existing 3x-ui profile matrix.
+Nginx/service operations and Certbot issuance are mocked. Lifecycle runs the
+standalone suite. Both Nginx parts retain the 3x-ui profile calls.
 The Certbot fixture reproduces ambiguous issuance with two accounts and checks
 the exact selected ID in both modes. Cases cover registration with email and
 consent, automatic use of one account, explicit CLI selection and early refusal

@@ -680,29 +680,43 @@ and Docker with BuildKit. Docker must support the required namespaces and
 device access. FULL requires working KVM inside Docker for both Ubuntu guests and Debian 13 amd64.
 
 ```bash
-python3 tools/ci.py fast          # Static and Regression
+python3 tools/ci.py fast          # Static, Contracts and Regression
 python3 tools/ci.py full          # FAST plus all integration and system jobs
 python3 tools/ci.py nginx_1       # One suite by workflow job ID
+python3 tools/ci.py static contracts  # Several jobs, one committed source archive
 ```
 
 Use the same commands on a backup machine. The runner tests the committed
-HEAD in disposable environments and reuses Docker build layers. Local FULL
-verifies official Telemt artifacts once per run and shares them read-only.
+HEAD in disposable environments and reuses Docker build layers. Select a mode
+or one or more job IDs. Repeated IDs run once. Each invocation with consumers
+verifies official Telemt artifacts once in a new private directory and shares
+them read-only. If verification fails, independent jobs finish and consumers
+are BLOCKED. The run fails and prints a targeted retry command.
 No personal GitHub token is required. Repeated FULL runs can hit the anonymous
 GitHub API limit. A failure reports the suite, exit status and private log in
 `~/.cache`. Keep these logs off the PR. Fix the cause before rerunning.
+For example, to repeat just two affected parts, run
+`python3 tools/ci.py uninstall_standard_2 uninstall_includes_2`.
+A partial run proves only its listed jobs. Before merge, compare both summaries
+and count earlier passes only for the same HEAD and unchanged relevant inputs.
+Record the reason for the retry and verify every required job has passed.
 Only the Lifecycle PTY fixture gets a temporary `/run/systemd/system` directory
 for its simulated init facts. All real systemd checks require KVM.
 
 Choose the verification path before opening a product PR. Scope, commit
 identity and the required gate run on GitHub in both paths.
 
-- For a regular branch, run local FULL and report the SHA, suite results and
-  timings for manual review alongside successful GitHub FAST on that SHA.
-- For cloud Codex or unavailable local system tests, choose a `full/` branch.
-  Run targeted checks on the final commit and open a Draft PR for hosted FULL.
+- On DPHOME, run targeted checks, then local FULL and GitHub FAST on the
+  same final product commit. They can run concurrently. Local FULL includes
+  local fast. The owner reviews the SHA, results and timings alongside the
+  successful GitHub gate. Hosted FAST checks Contracts and adds Regression
+  on main. It cannot attest local results.
+- For Codex Cloud or unavailable local FULL, choose a `full/` branch.
+  Run available targeted checks on the final commit and open a Draft PR
+  for hosted FULL. CI changes also require targeted checks and hosted FULL.
+  Neither route requires a second FULL.
 
-CI changes always require hosted FULL. See [CI modes](CI-COVERAGE.md#ci-jobs-and-scope)
+Repeat verification after a new commit. See [CI modes](CI-COVERAGE.md#ci-jobs-and-scope)
 and [merge requirements](../AGENTS.md#ci-scope).
 
 Fixtures use TEST-NET/example.com, no production credentials. Secrets are generated

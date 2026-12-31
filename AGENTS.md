@@ -95,7 +95,7 @@ under qemu-user, not a native ARM VPS/systemd acceptance.
   production generation; never generate or rotate old covers.
 - `tests/`: unittest modules, shell suites, real dependency tests, fixtures and
   controlled fault-injection. `tests/suites.json` records execution paths.
-- `.github/workflows/checks.yml`: exact-revision plan, identity/static/regression/
+- `.github/workflows/checks.yml`: exact-revision plan, identity/static/contracts/regression/
   integration/system jobs and the final required gate.
 - `tools/prepare_release.py` and `.github/workflows/prepare-release.yml`: offline
   exact-commit release assets and a manually dispatched, main-only Draft Release
@@ -262,10 +262,14 @@ approval or publish anything.
 ### CI scope
 
 Follow the [CI modes and coverage](docs/CI-COVERAGE.md#ci-jobs-and-scope).
-Before opening a product PR, confirm that the local machine can complete FULL.
-For cloud work or unavailable local checks, use a `full/` branch and open a
-Draft PR after targeted tests on the final commit. CI infrastructure and policy
-changes always require hosted FULL.
+Choose the route before opening the Draft PR. Run targeted checks first.
+On DPHOME, ordinary product changes need local FULL and GitHub FAST on
+the same commit. Run them in parallel when ready. No preliminary local FAST
+or second FULL is required. Hosted FAST runs Contracts on a PR and adds
+Regression on main. Local fast always includes both.
+For Codex Cloud or unavailable local FULL, use a `full/` branch for hosted
+FULL. CI infrastructure and policy PRs require hosted FULL with targeted
+local checks only. See [local selection and retries](docs/OPERATIONS.md#tests).
 
 Before merge, require successful GitHub FULL or successful GitHub FAST plus
 local FULL on the same PR HEAD. The owner must review the local SHA, suite

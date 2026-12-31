@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the hosted suite commands on a trusted committed Linux checkout."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import json
 import os
 from pathlib import Path
@@ -41,41 +41,50 @@ def docker_suite(job, source, image, artifacts, commands):
     return [*args, image, 'bash', '-Eeuo', 'pipefail', '-c', '\n'.join(script)]
 
 
-def run(target, work, sha):
+def prepare_run(jobs, work, sha):
     source = work / 'src'
     source.mkdir()
     tree = subprocess.check_output(['git', '-c', 'tar.umask=0022', 'archive', sha])
     subprocess.run(['tar', '-x', '-C', source], input=tree, check=True)
     ci_manifest.check(source)
     entries = json.loads((source / 'tests/suites.json').read_text())['entrypoints']
-    jobs = {'fast': FAST, 'full': FULL}.get(target, (target,))
     prepare = [e for e in entries if e['job'] in jobs and e['path'] == PROVENANCE]
     artifacts = work / 'artifacts'
     artifacts.mkdir(mode=0o700)
     info = subprocess.check_output(['docker', 'info', '--format', '{{.NCPU}} {{.MemTotal}}'])
     cpus, memory = map(int, info.split())
     workers = max(1, min(len(jobs), cpus - 4, (memory // 2**30 - 4) // 2))
-    print(f'{target} {sha} workers={workers}', flush=True)
-    started = time.monotonic()
     ca = os.getenv('SSL_CERT_FILE') or '/etc/ssl/certs/ca-certificates.crt'
     image = subprocess.check_output(['docker', 'build', '-q', '--secret', 'id=system_ca,src=' + ca,
-                                     '-f', 'tests/ci_local.Dockerfile', '.'], cwd=source, text=True).strip()
+                                     '-f', 'tests/ci_local.Dockerfile', '.'],
+                                    cwd=source, text=True, stderr=subprocess.PIPE).strip()
     if any(job in SYSTEM for job in jobs):
         # KVM_CREATE_VM through the same Docker device mapping used by QEMU.
         subprocess.run(['docker', 'run', '--rm', '--network=none', '--device=/dev/kvm',
                         '--user=0', image, 'python3', '-c',
                         "import fcntl, os; fcntl.ioctl(os.open('/dev/kvm', os.O_RDWR), 0xae01, 0)"], check=True)
-    print(f'Prepared {time.monotonic()-started:.1f}s', flush=True)
+    return source, entries, prepare, artifacts, workers, image
+
+
+def run(jobs, work, sha, label, started):
+    try:
+        source, entries, prepare, artifacts, workers, image = prepare_run(jobs, work, sha)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f'{label} {sha} workers=0 prepared={time.monotonic()-started:.1f}s')
+        for job in jobs:
+            print(f'BLOCKED {job} 0.0s preparation ({type(error).__name__})')
+        print('Retry: python3 tools/ci.py', label)
+        return False
+    prepared = time.monotonic() - started
+    print(f'{label} {sha} workers={workers}', flush=True)
+    consumers = {e['job'] for e in prepare}
 
     def execute(job):
         if job == 'provenance':
             commands = prepare[:1]
             evidence = artifacts
         else:
-            evidence = artifacts if any(e['job'] == job for e in prepare) else None
-            if evidence and not verified.result():
-                print(f'BLOCKED {job} (provenance)', flush=True)
-                return False
+            evidence = artifacts if job in consumers else None
             commands = [e for e in entries if e['job'] == job and e['path'] != PROVENANCE]
         assert commands, job
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
@@ -89,7 +98,10 @@ def run(target, work, sha):
         print('RUN', job, flush=True)
         log = work / (job + '.log')
         with log.open('wb') as output:
-            result = subprocess.run(command, env=env, cwd=source, stdout=output, stderr=subprocess.STDOUT)
+            try:
+                result = subprocess.run(command, env=env, cwd=source, stdout=output, stderr=subprocess.STDOUT)
+            except OSError:
+                return 'FAIL', time.monotonic() - start, 'process start'
         duration = time.monotonic() - start
         if result.returncode:
             # Keep raw diagnostics private. Remove guest disks and keys even on failure.
@@ -101,27 +113,57 @@ def run(target, work, sha):
                 stage = next(iter(stages.values())) if len(stages) == 1 else 'container setup'
                 for line in lines:
                     stage = stages.get(line.strip(), stage)
-            print(f'FAIL {job} {duration:.1f}s at {stage} exit={result.returncode} log={saved}', flush=True)
-            return False
-        print(f'PASS {job} {duration:.1f}s', flush=True)
-        return True
+            return 'FAIL', duration, f'at {stage} exit={result.returncode} log={saved}'
+        return 'PASS', duration, ''
 
+    # Only submit runnable jobs. A slow verifier must never occupy a second worker.
+    order = ('provenance', *jobs) if prepare else jobs
+    ready = [job for job in order if job not in consumers]
+    results = {}
+    running = {}
     try:
         with ThreadPoolExecutor(workers) as pool:
-            if prepare:
-                verified = pool.submit(execute, 'provenance')
-            results = list(pool.map(execute, jobs))
+            while ready or running:
+                while ready and len(running) < workers:
+                    job = ready.pop(0)
+                    running[pool.submit(execute, job)] = job
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+                for future in done:
+                    job = running.pop(future)
+                    results[job] = future.result()
+                    if job != 'provenance':
+                        continue
+                    if results[job][0] == 'PASS':
+                        # Prioritize long Uninstall and boot jobs over the short ARM CLI.
+                        ready[:0] = [j for j in jobs if j in consumers and j != 'arm']
+                        if 'arm' in consumers:
+                            ready.append('arm')
+                    else:
+                        for blocked in consumers:
+                            results[blocked] = 'BLOCKED', 0, 'provenance'
     finally:
         if prepare:
             subprocess.run(['docker', 'run', '--rm', '--user=0', '--network=none', '-v', f'{artifacts}:/evidence',
                             image, 'chown', '-R', f'{os.getuid()}:{os.getgid()}', '/evidence'], check=True)
-    return all(results)
+    print(f'{label} {sha} workers={workers} prepared={prepared:.1f}s')
+    for job in order:
+        status, duration, detail = results[job]
+        print(f'{status} {job} {duration:.1f}s {detail}'.rstrip())
+    retry = [job for job in jobs if results[job][0] != 'PASS']
+    if retry:
+        print('Retry: python3 tools/ci.py', *retry)
+    return not retry
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('target', choices=('fast', 'full', *FULL))
-    target = parser.parse_args().target
+    modes = {'fast': FAST, 'full': FULL}
+    parser.add_argument('targets', nargs='+', choices=(*modes, *FULL))
+    targets = tuple(dict.fromkeys(parser.parse_args().targets))
+    if len(targets) > 1 and modes.keys() & set(targets):
+        parser.error('choose one mode or individual jobs')
+    jobs = modes.get(targets[0], targets)
+    label = ' '.join(targets)
     os.chdir(ROOT)
     sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     if subprocess.check_output(['git', 'status', '--porcelain']):
@@ -131,11 +173,11 @@ def main():
     start = time.monotonic()
     try:
         with tempfile.TemporaryDirectory(prefix='twpm-ci-', dir=cache) as directory:
-            ok = run(target, Path(directory), sha)
+            ok = run(jobs, Path(directory), sha, label, start)
     except (OSError, subprocess.CalledProcessError) as error:
-        print(f'BLOCKED {target} {sha} ({error})', file=sys.stderr)
-        return 1
-    print('PASS' if ok else 'FAIL', target, sha, f'{time.monotonic()-start:.1f}s')
+        print(f'Local CI error ({type(error).__name__})', file=sys.stderr)
+        ok = False
+    print('PASS' if ok else 'FAIL', label, sha, f'total={time.monotonic()-start:.1f}s')
     return 0 if ok else 1
 
 
