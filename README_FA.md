@@ -37,10 +37,11 @@
 در تلگرام با لینک اختصاصی خود به پروکسی وصل می‌شوید. اگر دامنهٔ پروکسی را در مرورگر باز کنید، [سایتی چندصفحه‌ای](#-گالری-سایت-پوششی) با متن و تصویر می‌بینید.
 
 <div align="center" dir="ltr">
-<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/#demo">
   <picture>
-    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
-    <img src="docs/assets/readme/premium-en.svg" width="900" alt="مدیریت یکپارچهٔ 3X-UI AUTO NGINX، XRAY AUTO LITE و Telegram Web Proxy Manager با VPS PREMIUM MANAGER">
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/vpm-en-dark-mobile.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/vpm-en-light.png" />
+    <img src="docs/assets/readme/vpm-en-dark.png" width="900" alt="نسخهٔ نمایشی VPS PREMIUM MANAGER را در مرورگر باز کنید">
   </picture>
 </a>
 </div>
@@ -210,7 +211,7 @@ telegram-web-proxy-manager
 
 ## 💎 VPS PREMIUM MANAGER
 
-می‌خواهید 3X-UI، Xray، پروکسی تلگرام و AdGuard Home را از یک منو مدیریت کنید؟ [VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) هر سه پروژه را در یک برنامه در اختیارتان می‌گذارد. مشترکان به به‌روزرسانی‌های مهم زودتر دسترسی پیدا می‌کنند و می‌توانند در انجمن خصوصی پشتیبانی بگیرند.
+در [VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) می‌توانید 3X-UI با پنل وب یا XRAY بدون پنل را انتخاب کنید. می‌توانید Telegram Proxy و AdGuard Home را به هرکدام اضافه کنید یا آن‌ها را جداگانه نصب کنید. مشترکان به به‌روزرسانی‌های مهم زودتر دسترسی پیدا می‌کنند و می‌توانند در انجمن خصوصی پشتیبانی بگیرند.
 
 ## 📖 مستندات
 

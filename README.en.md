@@ -27,10 +27,11 @@ TWPM configures HTTPS, creates a cover website, and gives you a link to connect 
 In Telegram, you connect using your private link. Anyone who visits the proxy domain in a browser sees a [multi-page website](#-cover-website-examples) with articles and illustrations.
 
 <div align="center">
-<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/#demo">
   <picture>
-    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
-    <img src="docs/assets/readme/premium-en.svg" width="900" alt="VPS PREMIUM MANAGER brings together 3X-UI AUTO NGINX, XRAY AUTO LITE, and Telegram Web Proxy Manager">
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/vpm-en-dark-mobile.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/vpm-en-light.png" />
+    <img src="docs/assets/readme/vpm-en-dark.png" width="900" alt="Try the VPS PREMIUM MANAGER demo in your browser">
   </picture>
 </a>
 </div>
@@ -192,7 +193,7 @@ Check that Telegram has the current link from option **5**, then run **3. Check 
 
 ## 💎 VPS PREMIUM MANAGER
 
-Want to manage 3X-UI, Xray, your Telegram proxy, and AdGuard Home from a single menu? [VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) brings three projects together. Subscribers get early access to major updates and support in a private community.
+With [VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/), choose 3X-UI with a web panel or XRAY without one. Add Telegram Proxy and AdGuard Home to either setup or install them separately. Subscribers get early access to major updates and support in a private community.
 
 ## 📖 Documentation
 

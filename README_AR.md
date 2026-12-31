@@ -29,10 +29,11 @@
 في تيليجرام، تتصل بالبروكسي عبر رابطك الخاص. أما من يفتح النطاق في متصفح الويب فيرى [موقعًا متعدد الصفحات](#-أمثلة-على-مواقع-التمويه) يضم نصوصًا ورسومًا توضيحية.
 
 <div align="center">
-<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/#demo">
   <picture>
-    <source media="(max-width: 680px)" srcset="docs/assets/readme/premium-en-mobile.svg">
-    <img src="docs/assets/readme/premium-en.svg" width="900" alt="يجمع VPS PREMIUM MANAGER بين 3X-UI AUTO NGINX وXRAY AUTO LITE وTelegram Web Proxy Manager">
+    <source media="(max-width: 680px)" srcset="docs/assets/readme/vpm-en-dark-mobile.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/vpm-en-light.png" />
+    <img src="docs/assets/readme/vpm-en-dark.png" width="900" alt="افتح العرض التفاعلي لـ VPS PREMIUM MANAGER في المتصفح">
   </picture>
 </a>
 </div>
@@ -202,7 +203,7 @@ telegram-web-proxy-manager
 
 ## 💎 VPS PREMIUM MANAGER
 
-هل تريد إدارة 3X-UI وXray وبروكسي تيليجرام وAdGuard Home من قائمة واحدة؟ يجمع [VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) المشاريع الثلاثة في مدير واحد. يحصل المشتركون على التحديثات الرئيسية مبكرًا، ويمكنهم طلب الدعم من مجتمع خاص بالمشتركين.
+يتيح لك [VPS PREMIUM MANAGER](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/) اختيار 3X-UI مع لوحة تحكم عبر الويب أو XRAY من دونها. يمكنك إضافة Telegram Proxy وAdGuard Home إلى أيٍّ منهما أو تثبيتهما بشكل مستقل. يحصل المشتركون على التحديثات الرئيسية مبكرًا، ويمكنهم طلب الدعم من مجتمع خاص بالمشتركين.
 
 ## 📖 الوثائق
 
