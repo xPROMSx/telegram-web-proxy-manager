@@ -32,34 +32,34 @@
       "command": "python3 tests/ci_docs.py"
     },
     {
-      "path": "tests/run.sh",
-      "job": "regression",
-      "command": "sudo env PYTHONDONTWRITEBYTECODE=1 bash tests/run.sh"
-    },
-    {
       "path": "tests/bootstrap_versions.sh",
-      "job": "regression",
+      "job": "contracts",
       "command": "bash tests/bootstrap_versions.sh"
     },
     {
       "path": "tests/preflight.sh",
-      "job": "regression",
+      "job": "contracts",
       "command": "bash tests/preflight.sh"
     },
     {
       "path": "tests/versions.sh",
-      "job": "regression",
+      "job": "contracts",
       "command": "bash tests/versions.sh"
     },
     {
       "path": "tests/contracts.sh",
-      "job": "regression",
+      "job": "contracts",
       "command": "bash tests/contracts.sh"
     },
     {
       "path": "tests/locks.sh",
-      "job": "regression",
+      "job": "contracts",
       "command": "bash tests/locks.sh"
+    },
+    {
+      "path": "tests/run.sh",
+      "job": "regression",
+      "command": "sudo env PYTHONDONTWRITEBYTECODE=1 bash tests/run.sh"
     },
     {
       "path": "tests/update_transactions.py",
@@ -105,6 +105,11 @@
       "path": "tests/conntrack.sh",
       "job": "telemt",
       "command": "bash tests/conntrack.sh"
+    },
+    {
+      "path": "tests/acme.sh",
+      "job": "lifecycle",
+      "command": "bash tests/acme.sh"
     },
     {
       "path": "tests/fresh.sh",
@@ -160,11 +165,6 @@
       "path": "tests/uninstall.sh",
       "job": "uninstall_includes_2",
       "command": "sudo env PYTHONDONTWRITEBYTECODE=1 TELEMT_UPDATE_ARTIFACTS=\"$TELEMT_UPDATE_ARTIFACTS\" bash tests/uninstall.sh --part 2 --includes"
-    },
-    {
-      "path": "tests/acme.sh",
-      "job": "nginx_1",
-      "command": "bash tests/acme.sh"
     },
     {
       "path": "tests/renewal.sh",

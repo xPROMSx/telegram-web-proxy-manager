@@ -680,30 +680,66 @@ and Docker with BuildKit. Docker must support the required namespaces and
 device access. FULL requires working KVM inside Docker for both Ubuntu guests and Debian 13 amd64.
 
 ```bash
-python3 tools/ci.py fast          # Static and Regression
+python3 tools/ci.py fast          # Static, Contracts and Regression
 python3 tools/ci.py full          # FAST plus all integration and system jobs
 python3 tools/ci.py nginx_1       # One suite by workflow job ID
+python3 tools/ci.py static contracts  # Several jobs, one committed source archive
 ```
 
 Use the same commands on a backup machine. The runner tests the committed
-HEAD in disposable environments and reuses Docker build layers. Local FULL
-verifies official Telemt artifacts once per run and shares them read-only.
+HEAD in disposable environments and reuses Docker build layers. Select a mode
+or one or more job IDs. Repeated IDs run once. Each invocation with consumers
+verifies official Telemt artifacts once in a new private directory and shares
+them read-only. If verification fails, independent jobs finish and consumers
+are BLOCKED. The run fails and prints a targeted retry command.
 No personal GitHub token is required. Repeated FULL runs can hit the anonymous
 GitHub API limit. A failure reports the suite, exit status and private log in
 `~/.cache`. Keep these logs off the PR. Fix the cause before rerunning.
+For example, to repeat just two affected parts, run
+`python3 tools/ci.py uninstall_standard_2 uninstall_includes_2`.
+A partial run proves only its listed jobs. Before merge, compare both summaries
+and count earlier passes only for the same HEAD and unchanged relevant inputs.
+Record the reason for the retry and verify every required job has passed.
 Only the Lifecycle PTY fixture gets a temporary `/run/systemd/system` directory
 for its simulated init facts. All real systemd checks require KVM.
 
-Choose the verification path before opening a product PR. Scope, commit
-identity and the required gate run on GitHub in both paths.
+Codex chooses the route after targeted tests and before opening or updating
+a Draft PR. Use the intended branch and a clean checkout. On DPHOME prepare
+the final commit with `git commit -m "…" --trailer "TWPM-CI: local"`.
+This covers product, tests, CI and project rules even on a `full/` branch.
+In Codex Cloud or when a full local run is unavailable, deliberately choose
+`--trailer "TWPM-CI: github"` or use a `full/` branch without a trailer.
+Only the final commit counts. Eligible documentation on a regular branch
+needs no trailer.
 
-- For a regular branch, run local FULL and report the SHA, suite results and
-  timings for manual review alongside successful GitHub FAST on that SHA.
-- For cloud Codex or unavailable local system tests, choose a `full/` branch.
-  Run targeted checks on the final commit and open a Draft PR for hosted FULL.
+Before publishing an internal PR to main, check the actual mode. Fetch the
+current base, verify the intended branch and confirm the working tree is clean.
 
-CI changes always require hosted FULL. See [CI modes](CI-COVERAGE.md#ci-jobs-and-scope)
-and [merge requirements](../AGENTS.md#ci-scope).
+```bash
+git fetch origin main
+git status --short --branch
+git rev-parse HEAD
+CI_EVENT=pull_request CI_INTERNAL=true CI_BRANCH="$(git branch --show-current)" \
+  CI_BASE="$(git rev-parse origin/main)" CI_HEAD="$(git rev-parse HEAD)" \
+  python3 tests/ci_plan.py classify
+```
+
+Stop if classification fails or the printed mode differs from the intended
+[CI route](CI-COVERAGE.md#ci-jobs-and-scope). A zero exit alone is insufficient.
+
+1. If the internal PR selects FAST, run `python3 tools/ci.py full` once on that SHA. It already
+   includes local fast. Record the SHA, every job result and the timings.
+   Resolve failures before pushing, using the targeted retries above for
+   infrastructure failures. Never switch to hosted FULL automatically.
+2. Recheck the base, clean HEAD and predicted mode immediately before push.
+   Revalidate a changed HEAD. After local FULL only GitHub FAST should run.
+   For the cloud route publish the final commit for hosted FULL without a
+   second local FULL. External PRs require hosted FULL.
+3. Wait for the selected jobs and CI / Required. Before merge, the owner
+   matches the local FULL evidence to the exact FAST PR HEAD. Neither GitHub
+   nor the trailer verifies local execution. DOCS_ONLY and hosted FULL need
+   no local FULL evidence. After merge, main runs FAST with Regression for
+   non-documentation changes. See [merge requirements](../AGENTS.md#ci-scope).
 
 Fixtures use TEST-NET/example.com, no production credentials. Secrets are generated
 only in temporary environments and never printed. Ubuntu 24.04 CI uses real Nginx

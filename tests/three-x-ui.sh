@@ -18,11 +18,11 @@ else
     profiles=("${first[@]}" "${second[@]}")
 fi
 [[ $# -le 1 ]]
+source_args=()
+if [[ $# == 1 ]]; then source_args=(--source "$1"); fi
+python3 tests/three_x_ui.py "$fixture_dir" --script "$script" "${source_args[@]}" --profiles "${profiles[@]}"
 for profile in "${profiles[@]}"; do
     root="$fixture_dir/$profile"
-    source_args=()
-    if [[ $# == 1 ]]; then source_args=(--source "$1/$profile"); fi
-    python3 tests/three_x_ui.py "$root" --script "$script" --profile "$profile" "${source_args[@]}"
     # The reported v1.6.2 SNI topology needs only the real Nginx check.
     if [[ $profile == v1.6.2 ]]; then bash tests/nginx.sh "$root"; continue; fi
     bash tests/fresh.sh "$root"

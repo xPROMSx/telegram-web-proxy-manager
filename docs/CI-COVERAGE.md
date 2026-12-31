@@ -5,47 +5,63 @@
 `tests/ci_plan.py` classifies the exact PR head or main push, including deletions
 and both sides of renames. Draft PRs follow the same rules as other PRs.
 
-- External PRs, PR branches starting with `full/`, unknown paths or events,
-  invalid revisions and empty or unreadable diffs select `FULL`.
-- Only regular, non-executable files in the eight existing READMEs and `docs/**`
-  qualify for `DOCS_ONLY`. See the allowlist in `tests/ci_plan.py`.
-- Ordinary same-repository product PRs, including unit tests, use `FAST`.
-  Changes to CI infrastructure or policy in a PR require `FULL`. A normal
-  push of the reviewed changes to main uses `FAST` even for CI changes.
+Only regular, non-executable files in the eight existing READMEs and
+`docs/**` qualify as documentation. All other paths, including new files,
+tests, infrastructure and policy, follow the same route.
 
-| GitHub jobs | DOCS_ONLY | FAST | FULL |
-| --- | --- | --- | --- |
-| Plan / Scope, CI / Commit identity, CI / Static, CI / Required | Required | Required | Required |
-| CI / Regression | Skip | Required | Required |
-| Telemt, Lifecycle, four Uninstall parts, two Nginx parts | Skip | Skip | Required |
-| Ubuntu 26.04 and 24.04, Debian 13 amd64, ARM64 qemu-user | Skip | Skip | Required |
+- External PRs require FULL regardless of the branch, files or message.
+- For internal PRs, Git reads the trailer block of the exact head commit.
+  One `TWPM-CI: local` selects FAST or DOCS_ONLY, even on `full/`.
+  One `TWPM-CI: github` selects FULL on any branch.
+- Without a trailer, `full/` selects FULL. Other internal branches allow
+  DOCS_ONLY and require a route for any other change.
+- Main pushes ignore trailers and select DOCS_ONLY for documentation or
+  FAST with Regression for everything else, including a squash or merge.
+- Missing PR origin or branch, invalid revisions, unknown events, Git errors,
+  empty or malformed diffs, and ambiguous or invalid internal PR trailers
+  fail Scope and Required. A failed plan launches no integration or system jobs.
 
-Scope, identity and Static start independently. Regression and the selected
+| GitHub jobs | DOCS_ONLY | FAST PR | FAST main | FULL |
+| --- | --- | --- | --- | --- |
+| Plan / Scope, CI / Commit identity, CI / Static, CI / Required | Required | Required | Required | Required |
+| CI / Contracts | Skip | Required | Required | Required |
+| CI / Regression | Skip | Skip | Required | Required |
+| Telemt, Lifecycle, four Uninstall parts, two Nginx parts | Skip | Skip | Skip | Required |
+| Ubuntu 26.04 and 24.04, Debian 13 amd64, ARM64 qemu-user | Skip | Skip | Skip | Required |
+
+Scope, identity and Static start independently. Selected Contracts, Regression,
 integration and system jobs start after Scope on separate runners. A new commit
 cancels older runs of the same PR. Separate groups protect other PRs and each
-main push. `CI / Required` recomputes the mode and checks every expected job
-result, including each split part. Only the skips in the table are allowed.
-The gate cannot verify [local FULL evidence](OPERATIONS.md#tests).
+main push. `CI / Required` recomputes the mode from the event, PR origin and
+branch, revisions, diff and applicable trailer, then checks every job result.
+Only the skips in the table are allowed. On DPHOME, verify FAST before and
+after running [local FULL](OPERATIONS.md#tests) on the final commit, then
+push. Before merge the owner verifies complete local evidence on the exact
+passing FAST SHA. GitHub cannot attest those results. Codex Cloud uses
+hosted FULL without a second local run.
 
-Regression runs root discovery and shell contracts, bootstrap, preflight,
-versions, locks, transactions and the bootstrap recovery barrier. Static also
+Contracts runs the five non-root bootstrap, preflight, version, runtime
+contract and lock scripts on the stock runner. Regression runs root discovery,
+the remaining shell cases, transactions and the bootstrap recovery barrier. Static also
 runs the CI tests as a regular user. Telemt exercises pin verification, download,
 staging, real runtime, evidence parity and standalone conntrack. Lifecycle covers
-Fresh, rollback, account cleanup, bootstrap signals and the WEB-link PTY.
+shared ACME, Fresh, rollback, account cleanup, bootstrap signals and the WEB-link PTY.
 
 | Split suite | Part 1 | Part 2 |
 | --- | --- | --- |
-| Uninstall standard | 9 Direct and 12 standard | 28 standard |
-| Uninstall includes | 5 Direct, 3 standalone, `preserve-legacy-http-includes` and 12 includes | 28 includes |
-| Nginx | Shared ACME, renewal and Nginx tests, then legacy, webroot, v2.1.7 and v2.1.7-ipv4 | Both v2.1.7 no-Vision profiles, includes, includes-ipv4 and the v1.6.2 Nginx case |
+| Uninstall standard | 9 Direct and 14 standard | 26 standard |
+| Uninstall includes | 5 Direct, 3 standalone, `preserve-legacy-http-includes` and 14 includes | 26 includes |
+| Nginx | Shared renewal and Nginx tests, then legacy, webroot, v2.1.7 and v2.1.7-ipv4 | Both v2.1.7 no-Vision profiles, includes, includes-ipv4 and the v1.6.2 Nginx case |
 
 Each Uninstall profile runs all 40 fixture-dependent scenarios, split after
-`failure-D`. The other 18 create their own Nginx tree or copy a fixed fixture
+`failure-legacy`. The other 18 create their own Nginx tree or copy a fixed fixture
 without reading the selected profile. Their setup, operations and assertions
 are identical across profiles, so FULL runs them once. This covers 98 distinct
 cases from the original 116 executions. All eight full Nginx profiles exercise
 Fresh, idempotence, rollback, ACME and real Nginx. Both scripts still support
-a complete run without part selection.
+a complete run without part selection. Each Nginx part downloads each pinned
+source once into process memory, verifies the blob for every profile and
+renders separate fixture trees. Local source directories remain per profile.
 
 The two Uninstall part 2 jobs, all three system jobs and ARM64 each run
 `update_provenance.py` before using its artifacts. No mutable state crosses
@@ -57,7 +73,8 @@ The boot suite checks preflight and operation with those packages installed.
 ARM64 uses an independent qemu-user image.
 
 Hosted dependency steps and system/ARM image builds use the same APT helper.
-It logs index refresh, package download and local install separately. Each
+Static reuses ShellCheck 0.9+ and PyYAML 6+ when available. APT skips index
+translations for CI and logs refresh, download and local install separately. Each
 network phase allows one native retry and 15-second HTTP/HTTPS I/O timeouts.
 Each attempt has a 3-minute wall deadline for index refresh and a separate
 5-minute deadline for package download. The single reserve attempt uses the
@@ -241,8 +258,8 @@ checked by real Telemt healthcheck; actual SOCKS egress is not exercised by CI.
 
 `tests/acme.sh` exercises standalone and webroot issuance with the real planner,
 filesystem rollback, token probe logic and certificate validation. Curl, delays,
-Nginx/service operations and Certbot issuance are mocked. The suite runs under
-`Integration / Nginx` directly and through the existing 3x-ui profile matrix.
+Nginx/service operations and Certbot issuance are mocked. Lifecycle runs the
+standalone suite. Both Nginx parts retain the 3x-ui profile calls.
 The Certbot fixture reproduces ambiguous issuance with two accounts and checks
 the exact selected ID in both modes. Cases cover registration with email and
 consent, automatic use of one account, explicit CLI selection and early refusal
@@ -327,7 +344,7 @@ These orchestration fixtures do not claim live systemd lifecycle, host firewall
 coexistence, public ACME issuance/renewal or Telegram client acceptance. The
 unchanged separate real runtime/Nginx tests cover their existing narrower
 contracts. Cloud root emulation cannot substitute for native root UID/GID checks;
-hosted Actions must run the new suite without skip/fallback/continue-on-error.
+the selected FULL environment must run this suite without skips, fallback or continue-on-error.
 
 The live-runtime race regressions use a synchronous Python child after completed
 ownership validation and before service stop. The child proves the service is

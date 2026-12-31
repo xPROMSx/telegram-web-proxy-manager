@@ -230,6 +230,7 @@ fi''',
         self.assertEqual(len(calls), 5)
         self.assertIn('APT::Update::Error-Mode=any update', calls[1])
         for call in (calls[1], calls[3]):
+            self.assertIn('Acquire::Languages=none', call)
             self.assertIn('Acquire::Retries=1', call)
             self.assertIn('Acquire::http::Timeout=15', call)
             self.assertIn('Acquire::https::Timeout=15', call)

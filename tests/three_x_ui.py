@@ -5,6 +5,7 @@ or fetched from the recorded upstream commit; fixtures contain no live secrets.
 """
 import argparse
 import ast
+from functools import cache
 import hashlib
 from pathlib import Path
 import re
@@ -68,13 +69,19 @@ def render(text, values=VALUES):
     return "".join(result)
 
 
+@cache
+def download(path, commit):
+    # Immutable bytes only, for this invocation. Each profile checks its own pin.
+    url = f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/{path}"
+    with urllib.request.urlopen(url, timeout=30) as response:
+        return response.read()
+
+
 def source_bytes(path, commit, blob, source):
     if source:
         data = (Path(source) / path).read_bytes()
     else:
-        url = f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/{path}"
-        with urllib.request.urlopen(url, timeout=30) as response:
-            data = response.read()
+        data = download(path, commit)
     actual = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
     if actual != blob:
         raise ValueError("upstream fixture source differs from reviewed blob")
@@ -191,6 +198,13 @@ if __name__ == "__main__":
     parser.add_argument("root")
     parser.add_argument("--script", choices=("x-ui-latest.sh",), required=True)
     parser.add_argument("--source")
-    parser.add_argument("--profile", choices=tuple(PROFILES), default="legacy")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--profiles", choices=tuple(PROFILES), nargs="+")
+    selection.add_argument("--profile", choices=tuple(PROFILES), default="legacy")
     options = parser.parse_args()
-    build(options.root, options.script, options.source, options.profile)
+    if options.profiles:
+        for profile in options.profiles:
+            source = Path(options.source) / profile if options.source else None
+            build(Path(options.root) / profile, options.script, source, profile)
+    else:
+        build(options.root, options.script, options.source, options.profile)

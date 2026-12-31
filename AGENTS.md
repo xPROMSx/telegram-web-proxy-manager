@@ -95,7 +95,7 @@ under qemu-user, not a native ARM VPS/systemd acceptance.
   production generation; never generate or rotate old covers.
 - `tests/`: unittest modules, shell suites, real dependency tests, fixtures and
   controlled fault-injection. `tests/suites.json` records execution paths.
-- `.github/workflows/checks.yml`: exact-revision plan, identity/static/regression/
+- `.github/workflows/checks.yml`: exact-revision plan, identity/static/contracts/regression/
   integration/system jobs and the final required gate.
 - `tools/prepare_release.py` and `.github/workflows/prepare-release.yml`: offline
   exact-commit release assets and a manually dispatched, main-only Draft Release
@@ -261,16 +261,27 @@ approval or publish anything.
 
 ### CI scope
 
-Follow the [CI modes and coverage](docs/CI-COVERAGE.md#ci-jobs-and-scope).
-Before opening a product PR, confirm that the local machine can complete FULL.
-For cloud work or unavailable local checks, use a `full/` branch and open a
-Draft PR after targeted tests on the final commit. CI infrastructure and policy
-changes always require hosted FULL.
+Run targeted checks first. Codex selects the route on the final commit,
+before publishing to a Draft PR. Follow the [pre-push procedure](docs/OPERATIONS.md#tests)
+and [CI matrix](docs/CI-COVERAGE.md#ci-jobs-and-scope).
 
-Before merge, require successful GitHub FULL or successful GitHub FAST plus
-local FULL on the same PR HEAD. The owner must review the local SHA, suite
-results and timings manually. FAST alone cannot establish full coverage.
-Recheck after any new commit. Eligible documentation needs only DOCS_ONLY.
+- DPHOME is the primary FULL environment. Add `--trailer "TWPM-CI: local"`
+  to the final commit, including for tests, CI, runner and policy changes.
+  This overrides `full/` on an internal PR. Verify FAST, run local FULL once
+  on the clean HEAD, record its results, then recheck the SHA and FAST before
+  pushing. No preliminary local fast or additional hosted FULL is required.
+- In Codex Cloud or without local FULL, deliberately select `TWPM-CI: github`
+  or use `full/` without a trailer. Verify FULL before publishing. External
+  PRs always require hosted FULL. Eligible documentation can use DOCS_ONLY.
+- Stop on a failed preflight or incomplete verification. For an infrastructure
+  failure follow the targeted retry procedure on the same SHA. Never fall
+  back to hosted FULL automatically.
+
+Before merge, require CI / Required on the final PR HEAD. For FAST the owner
+must also match the complete local FULL results and timings to that SHA.
+The trailer declares a route and cannot attest a local PASS. Recheck every
+new HEAD. Hosted FULL needs no duplicate local FULL. Use PRs for changes
+to main, where FAST includes Regression.
 
 Preserve exact checkout, pinned actions, read-only permissions, disabled
 credential persistence and cancellation only within the same PR. Keep
