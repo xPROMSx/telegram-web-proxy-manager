@@ -41,6 +41,20 @@ def docker_suite(job, source, image, artifacts, commands):
     return [*args, image, 'bash', '-Eeuo', 'pipefail', '-c', '\n'.join(script)]
 
 
+def keep_log(log):
+    saved = log.parent.parent / (log.parent.name + '-' + log.name)
+    try:
+        log.chmod(0o600)
+        log.rename(saved)
+    except OSError:
+        return 'log unavailable'
+    return f'log={saved}'
+
+
+def failure(error):
+    return f'exit={error.returncode}' if isinstance(error, subprocess.CalledProcessError) else 'could not start'
+
+
 def prepare_run(jobs, work, sha):
     source = work / 'src'
     source.mkdir()
@@ -51,30 +65,50 @@ def prepare_run(jobs, work, sha):
     prepare = [e for e in entries if e['job'] in jobs and e['path'] == PROVENANCE]
     artifacts = work / 'artifacts'
     artifacts.mkdir(mode=0o700)
-    info = subprocess.check_output(['docker', 'info', '--format', '{{.NCPU}} {{.MemTotal}}'])
-    cpus, memory = map(int, info.split())
-    workers = max(1, min(len(jobs), cpus - 4, (memory // 2**30 - 4) // 2))
-    ca = os.getenv('SSL_CERT_FILE') or '/etc/ssl/certs/ca-certificates.crt'
-    image = subprocess.check_output(['docker', 'build', '-q', '--secret', 'id=system_ca,src=' + ca,
-                                     '-f', 'tests/ci_local.Dockerfile', '.'],
-                                    cwd=source, text=True, stderr=subprocess.PIPE).strip()
-    if any(job in SYSTEM for job in jobs):
-        # KVM_CREATE_VM through the same Docker device mapping used by QEMU.
-        subprocess.run(['docker', 'run', '--rm', '--network=none', '--device=/dev/kvm',
-                        '--user=0', image, 'python3', '-c',
-                        "import fcntl, os; fcntl.ioctl(os.open('/dev/kvm', os.O_RDWR), 0xae01, 0)"], check=True)
+    stage = 'Docker info'
+    try:
+        info = subprocess.check_output(['docker', 'info', '--format', '{{.NCPU}} {{.MemTotal}}'],
+                                       stderr=subprocess.DEVNULL)
+        cpus, memory = map(int, info.split())
+        workers = max(1, min(len(jobs), cpus - 4, (memory // 2**30 - 4) // 2))
+        ca = os.getenv('SSL_CERT_FILE') or '/etc/ssl/certs/ca-certificates.crt'
+        stage = 'Docker build'
+        log = work / 'build.log'
+        try:
+            diagnostics = log.open('wb')
+        except OSError:
+            diagnostics = open(os.devnull, 'wb')
+        with diagnostics:
+            image = subprocess.check_output(['docker', 'build', '-q', '--secret', 'id=system_ca,src=' + ca,
+                                             '-f', 'tests/ci_local.Dockerfile', '.'],
+                                            cwd=source, text=True, stderr=diagnostics).strip()
+        if any(job in SYSTEM for job in jobs):
+            stage = 'KVM preflight'
+            # KVM_CREATE_VM through the same Docker device mapping used by QEMU.
+            subprocess.run(['docker', 'run', '--rm', '--network=none', '--device=/dev/kvm',
+                            '--user=0', image, 'python3', '-c',
+                            "import fcntl, os; fcntl.ioctl(os.open('/dev/kvm', os.O_RDWR), 0xae01, 0)"],
+                           check=True, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = keep_log(log) if stage == 'Docker build' and isinstance(error, subprocess.CalledProcessError) else ''
+        print(f'FAIL preparation {stage} {failure(error)} {detail}'.rstrip(), flush=True)
+        return None
     return source, entries, prepare, artifacts, workers, image
 
 
 def run(jobs, work, sha, label, started):
     try:
-        source, entries, prepare, artifacts, workers, image = prepare_run(jobs, work, sha)
+        environment = prepare_run(jobs, work, sha)
     except (OSError, subprocess.CalledProcessError) as error:
+        print(f'FAIL preparation source ({type(error).__name__})', flush=True)
+        environment = None
+    if environment is None:
         print(f'{label} {sha} workers=0 prepared={time.monotonic()-started:.1f}s')
         for job in jobs:
-            print(f'BLOCKED {job} 0.0s preparation ({type(error).__name__})')
+            print(f'BLOCKED {job} 0.0s preparation', flush=True)
         print('Retry: python3 tools/ci.py', label)
         return False
+    source, entries, prepare, artifacts, workers, image = environment
     prepared = time.monotonic() - started
     print(f'{label} {sha} workers={workers}', flush=True)
     consumers = {e['job'] for e in prepare}
@@ -95,7 +129,7 @@ def run(jobs, work, sha, label, started):
         else:
             command = docker_suite(job, source, image, evidence, commands)
         start = time.monotonic()
-        print('RUN', job, flush=True)
+        print(f'RUN {job}', flush=True)
         log = work / (job + '.log')
         with log.open('wb') as output:
             try:
@@ -105,15 +139,12 @@ def run(jobs, work, sha, label, started):
         duration = time.monotonic() - start
         if result.returncode:
             # Keep raw diagnostics private. Remove guest disks and keys even on failure.
-            saved = work.parent / (work.name + '-' + log.name)
-            log.chmod(0o600)
-            log.rename(saved)
-            with saved.open(errors='replace') as lines:
+            with log.open(errors='replace') as lines:
                 stages = {f"RUN {entry['path']}": entry['path'] for entry in commands}
                 stage = next(iter(stages.values())) if len(stages) == 1 else 'container setup'
                 for line in lines:
                     stage = stages.get(line.strip(), stage)
-            return 'FAIL', duration, f'at {stage} exit={result.returncode} log={saved}'
+            return 'FAIL', duration, f'at {stage} exit={result.returncode} {keep_log(log)}'
         return 'PASS', duration, ''
 
     # Only submit runnable jobs. A slow verifier must never occupy a second worker.
@@ -121,6 +152,12 @@ def run(jobs, work, sha, label, started):
     ready = [job for job in order if job not in consumers]
     results = {}
     running = {}
+    cleaned = True
+
+    def record(job, status, duration, detail):
+        results[job] = status, duration
+        print(f'{status} {job} {duration:.1f}s {detail}'.rstrip(), flush=True)
+
     try:
         with ThreadPoolExecutor(workers) as pool:
             while ready or running:
@@ -130,7 +167,7 @@ def run(jobs, work, sha, label, started):
                 done, _ = wait(running, return_when=FIRST_COMPLETED)
                 for future in done:
                     job = running.pop(future)
-                    results[job] = future.result()
+                    record(job, *future.result())
                     if job != 'provenance':
                         continue
                     if results[job][0] == 'PASS':
@@ -140,19 +177,24 @@ def run(jobs, work, sha, label, started):
                             ready.append('arm')
                     else:
                         for blocked in consumers:
-                            results[blocked] = 'BLOCKED', 0, 'provenance'
+                            record(blocked, 'BLOCKED', 0, 'provenance')
     finally:
         if prepare:
-            subprocess.run(['docker', 'run', '--rm', '--user=0', '--network=none', '-v', f'{artifacts}:/evidence',
-                            image, 'chown', '-R', f'{os.getuid()}:{os.getgid()}', '/evidence'], check=True)
+            try:
+                subprocess.run(['docker', 'run', '--rm', '--user=0', '--network=none', '-v', f'{artifacts}:/evidence',
+                                image, 'chown', '-R', f'{os.getuid()}:{os.getgid()}', '/evidence'], check=True,
+                               stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.CalledProcessError) as error:
+                print(f'FAIL cleanup chown {failure(error)}', flush=True)
+                cleaned = False
     print(f'{label} {sha} workers={workers} prepared={prepared:.1f}s')
     for job in order:
-        status, duration, detail = results[job]
-        print(f'{status} {job} {duration:.1f}s {detail}'.rstrip())
+        status, duration = results[job]
+        print(f'  {status} {job} {duration:.1f}s')
     retry = [job for job in jobs if results[job][0] != 'PASS']
     if retry:
         print('Retry: python3 tools/ci.py', *retry)
-    return not retry
+    return cleaned and not retry
 
 
 def main():
@@ -171,11 +213,14 @@ def main():
     cache = Path.home() / '.cache'
     cache.mkdir(exist_ok=True)
     start = time.monotonic()
+    stage = 'temporary directory creation'
     try:
         with tempfile.TemporaryDirectory(prefix='twpm-ci-', dir=cache) as directory:
+            stage = 'local execution'
             ok = run(jobs, Path(directory), sha, label, start)
-    except (OSError, subprocess.CalledProcessError) as error:
-        print(f'Local CI error ({type(error).__name__})', file=sys.stderr)
+            stage = f'cleanup directory {directory}'
+    except (OSError, subprocess.CalledProcessError):
+        print(f'FAIL {stage}', flush=True)
         ok = False
     print('PASS' if ok else 'FAIL', label, sha, f'total={time.monotonic()-start:.1f}s')
     return 0 if ok else 1
