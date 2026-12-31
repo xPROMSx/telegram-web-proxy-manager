@@ -131,21 +131,32 @@ def run(jobs, work, sha, label, started):
         start = time.monotonic()
         print(f'RUN {job}', flush=True)
         log = work / (job + '.log')
-        with log.open('wb') as output:
-            try:
+        result = None
+        errors = []
+        operation = 'log creation failed'
+        try:
+            with log.open('wb') as output:
+                operation = 'process start'
                 result = subprocess.run(command, env=env, cwd=source, stdout=output, stderr=subprocess.STDOUT)
-            except OSError:
-                return 'FAIL', time.monotonic() - start, 'process start'
+        except OSError:
+            if result is None:
+                return 'FAIL', time.monotonic() - start, operation
+            errors.append('log close failed')
         duration = time.monotonic() - start
-        if result.returncode:
-            # Keep raw diagnostics private. Remove guest disks and keys even on failure.
+        if not result.returncode and not errors:
+            return 'PASS', duration, ''
+
+        # Only report stages observed in the log. Preserve it even if reading fails.
+        stages = {f"RUN {entry['path']}": entry['path'] for entry in commands}
+        stage = ''
+        try:
             with log.open(errors='replace') as lines:
-                stages = {f"RUN {entry['path']}": entry['path'] for entry in commands}
-                stage = next(iter(stages.values())) if len(stages) == 1 else 'container setup'
                 for line in lines:
                     stage = stages.get(line.strip(), stage)
-            return 'FAIL', duration, f'at {stage} exit={result.returncode} {keep_log(log)}'
-        return 'PASS', duration, ''
+        except OSError:
+            errors.append('log read failed')
+        detail = f'at {stage} ' if stage else ''
+        return 'FAIL', duration, ' '.join([f'{detail}exit={result.returncode}', *errors, keep_log(log)])
 
     # Only submit runnable jobs. A slow verifier must never occupy a second worker.
     order = ('provenance', *jobs) if prepare else jobs

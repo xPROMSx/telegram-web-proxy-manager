@@ -1,5 +1,6 @@
 """Exercise the actual local CLI and command dispatch without running Docker."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+import errno
 import io
 import json
 from pathlib import Path
@@ -16,11 +17,48 @@ from tools import ci
 SHA = 'a' * 40
 MANIFEST = ci.ROOT / 'tests/suites.json'
 ENTRIES = json.loads(MANIFEST.read_text())['entrypoints']
+LOG_DATA = b'private diagnostic\nRUN tests/preflight.sh\nRUN tests/versions.sh\n'
+
+
+@contextmanager
+def log_faults(job, *faults):
+    target = job + '.log'
+    original = Path.open
+
+    def partial(lines):
+        yield next(lines)
+        yield next(lines)
+        raise OSError(errno.EIO, 'private diagnostic')
+
+    @contextmanager
+    def faulty_open(path, mode='r', **kwargs):
+        if mode == 'wb' and 'create' in faults:
+            raise OSError(errno.ENOSPC, 'private diagnostic')
+        if mode == 'r' and 'read' in faults:
+            raise OSError(errno.EIO, 'private diagnostic')
+        with original(path, mode, **kwargs) as stream:
+            yield partial(stream) if mode == 'r' and 'partial' in faults else stream
+        if mode == 'wb' and 'close' in faults:
+            raise OSError(errno.EIO, 'private diagnostic')
+
+    def open_log(path, *args, **kwargs):
+        return (faulty_open if path.name == target else original)(path, *args, **kwargs)
+
+    operation = 'chmod' if 'chmod' in faults else 'rename'
+    save = getattr(Path, operation)
+
+    def save_log(path, *args, **kwargs):
+        if path.name == target and operation in faults:
+            raise PermissionError('private diagnostic')
+        return save(path, *args, **kwargs)
+
+    with patch.object(Path, 'open', open_log), patch.object(Path, operation, save_log):
+        yield
 
 
 class RunnerTests(unittest.TestCase):
     def invoke(self, *targets, workers=4, fail='', wait_for_static=False,
-               cleanup='', live=()):
+               cleanup='', live=(), code=1, missing_proof_log=False):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         home = Path(temp.name)
@@ -96,7 +134,9 @@ class RunnerTests(unittest.TestCase):
                     if job.startswith('uninstall_'):
                         self.assertTrue(any(arg.endswith(':/evidence:ro') for arg in args))
                 commands.append((job, args[-1].splitlines()))
-                return subprocess.CompletedProcess(args, int(job in failures))
+                if job in failures:
+                    kwargs['stdout'].write(LOG_DATA)
+                return subprocess.CompletedProcess(args, code if job in failures else 0)
             return subprocess.CompletedProcess(args, 0)
 
         remove = tempfile.TemporaryDirectory.cleanup
@@ -118,7 +158,8 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(sum(args[1] == 'build' for args in calls), int(fail != 'info'))
         self.assertFalse(any(p.is_dir() for p in (home/'.cache').iterdir()))
         self.assertNotIn('private diagnostic', output.getvalue())
-        self.assertEqual(sum('chown' in args for args in calls), int(any(j == 'provenance' for j, _ in commands)))
+        self.assertEqual(sum('chown' in args for args in calls), int(missing_proof_log or any(
+            j == 'provenance' for j, _ in commands)))
         self.assertIn(SHA, output.getvalue())
         return status, commands, output.getvalue()
 
@@ -247,6 +288,97 @@ class RunnerTests(unittest.TestCase):
                 retry = consumers + (['static'] if late else [])
                 self.assertEqual([line for line in output.splitlines() if line.startswith('Retry:')],
                                  ['Retry: python3 tools/ci.py ' + ' '.join(retry)])
+
+    def check_saved(self, job, output):
+        log, = self.cache.glob(f'*-{job}.log')
+        self.assertIn(f'log={log}', output)
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(log.read_bytes(), LOG_DATA)
+
+    def test_job_log_failures_keep_queue_and_exit(self):
+        for faults in [('create',), ('read',), ('partial',), ('read', 'rename'), ('chmod',),
+                       ('rename',), ('close',), ('close', 'success'), ()]:
+            with self.subTest(faults=faults), log_faults('contracts', *faults):
+                success = 'success' in faults
+                status, calls, output = self.invoke('static', 'contracts', 'regression', workers=1,
+                                                     fail='' if success else 'contracts', code=24)
+                self.assertEqual(status, 1)
+                expected = ['static', 'regression'] if 'create' in faults else ['static', 'contracts', 'regression']
+                self.assertEqual([j for j, _ in calls], expected)
+                summary = output.split('prepared=')[1]
+                for token in ('PASS static ', 'FAIL contracts ', 'PASS regression '):
+                    self.assertIn(token, summary)
+                self.assertIn('Retry: python3 tools/ci.py contracts', summary.splitlines())
+                if 'create' in faults:
+                    self.assertNotIn('exit=', output)
+                    self.assertIn('log creation failed', output)
+                    continue
+                self.assertIn('exit=0' if success else 'exit=24', output)
+                if 'close' in faults:
+                    self.assertIn('log close failed', output)
+                if 'read' in faults or 'partial' in faults:
+                    self.assertIn('log read failed', output)
+                    self.assertNotIn('tests/versions.sh', output)
+                if 'partial' in faults:
+                    self.assertIn('tests/preflight.sh', output)
+                if not faults:
+                    self.assertIn('at tests/versions.sh', output)
+                if 'chmod' in faults or 'rename' in faults:
+                    self.assertIn('log unavailable', output)
+                    self.assertNotIn('log=', output)
+                    self.assertFalse(list(self.cache.iterdir()))
+                elif not success:
+                    self.check_saved('contracts', output)
+
+    def test_provenance_log_failure_blocks_consumers_only(self):
+        consumers = [e['job'] for e in ENTRIES if e['path'] == ci.PROVENANCE]
+        for fault in ('create', 'read', 'close'):
+            with self.subTest(fault=fault), log_faults('provenance', fault):
+                status, calls, output = self.invoke(*consumers, 'contracts', workers=1,
+                                                     fail='provenance' if fault == 'read' else '',
+                                                     code=37, missing_proof_log=fault == 'create')
+                self.assertEqual(status, 1)
+                self.assertEqual([j for j, _ in calls], ['contracts'] if fault == 'create'
+                                 else ['provenance', 'contracts'])
+                summary = output.split('prepared=')[1]
+                self.assertIn('FAIL provenance ', summary)
+                self.assertIn('PASS contracts ', summary)
+                for job in consumers:
+                    self.assertIn(f'BLOCKED {job} ', summary)
+                self.assertIn('Retry: python3 tools/ci.py ' + ' '.join(consumers), summary.splitlines())
+                if fault == 'read':
+                    self.assertIn('exit=37', output)
+                    self.check_saved('provenance', output)
+
+    def test_consumer_log_failure_and_targeted_retry(self):
+        first, second = 'uninstall_standard_2', 'uninstall_includes_2'
+        with log_faults(first, 'create'):
+            status, calls, output = self.invoke(first, second, workers=1)
+        self.assertEqual(status, 1)
+        self.assertEqual([j for j, _ in calls], ['provenance', second])
+        self.assertIn('Retry: python3 tools/ci.py ' + first, output.splitlines())
+        status, calls, output = self.invoke(first)
+        self.assertEqual(status, 0)
+        self.assertEqual([j for j, _ in calls], ['provenance', first])
+        self.assertNotIn('PASS full', output)
+        self.assertNotIn('Retry:', output)
+
+    def test_unreadable_provenance_late_failure_and_cleanup(self):
+        consumers = [e['job'] for e in ENTRIES if e['path'] == ci.PROVENANCE]
+        live = ['FAIL provenance ', 'exit=37', 'log read failed', 'PASS contracts ',
+                *(f'BLOCKED {j} ' for j in consumers)]
+        with log_faults('provenance', 'read'):
+            status, calls, output = self.invoke(*consumers, 'static', 'contracts', 'static',
+                                                fail='provenance static', code=37, cleanup='chown', live=live)
+        self.assertEqual(status, 1)
+        self.assertCountEqual([j for j, _ in calls], ['provenance', 'contracts', 'static'])
+        self.assertIn('FAIL cleanup chown exit=42', output)
+        self.check_saved('provenance', output)
+        summary = output.split('prepared=')[1]
+        for token in ['FAIL provenance ', 'PASS contracts ', 'FAIL static ', *live[4:]]:
+            self.assertIn(token, summary)
+        self.assertEqual([line for line in output.splitlines() if line.startswith('Retry:')],
+                         ['Retry: python3 tools/ci.py ' + ' '.join([*consumers, 'static'])])
 
     def test_individual_failure(self):
         status, _, output = self.invoke('static', 'contracts', fail='contracts')
