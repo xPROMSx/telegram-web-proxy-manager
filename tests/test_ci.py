@@ -94,6 +94,20 @@ class PlanTests(unittest.TestCase):
                     self.assertEqual(ci_plan.classify(base, head, 'push', root)['mode'], push)
                     self.assertEqual(ci_plan.classify(head, head, 'push', root)['mode'], 'FULL')
                 base = head
+            (root/'lib/safety.py').unlink()
+            git('commit', '-am', 'deleted product file')
+            head = git('rev-parse', 'HEAD')
+            for event in ('pull_request', 'push'):
+                for regression in ('success', 'skipped'):
+                    needs = {j: {'result': 'skipped' if j in ci_plan.FULL_ONLY else 'success'}
+                             for j in ci_plan.REQUIRED}
+                    needs['regression']['result'] = regression
+                    env = dict(os.environ, CI_EVENT=event, CI_BASE=base, CI_HEAD=head, CI_INTERNAL='true',
+                               CI_BRANCH='fix/1', CI_MODE='FAST', CI_NEEDS=json.dumps(needs))
+                    result = subprocess.run(['python3', str(ROOT/'tests/ci_plan.py'), 'gate'], cwd=root,
+                                            env=env, capture_output=True)
+                    self.assertEqual(result.returncode == 0, (event == 'push') == (regression == 'success'))
+            base = head
             (root/'docs/guide.md').chmod(0o755)
             git('commit', '-am', 'executable')
             head = git('rev-parse', 'HEAD')
@@ -119,25 +133,28 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(ci_plan.mode_for(['README.md', 'install.sh'], 'pull_request'), 'FAST')
         self.assertEqual(ci_plan.mode_for(['README.md', 'unknown'], 'push'), 'FULL')
 
-    def test_exact_gate_for_every_mode_and_independent_part(self):
-        parts = {'uninstall_standard_1', 'uninstall_standard_2', 'uninstall_includes_1',
-                 'uninstall_includes_2', 'nginx_1', 'nginx_2', 'system24', 'system26', 'debian13',
-                 'telemt', 'lifecycle', 'arm'}
-        for mode, skipped in [('FULL', set()), ('FAST', parts), ('DOCS_ONLY', parts | {'regression'})]:
-            healthy = {j: {'result': 'skipped' if j in skipped else 'success'}
-                       for j in parts | {'scope', 'identity', 'static', 'regression'}}
-            self.assertTrue(ci_plan.gate(mode, healthy))
-            self.assertFalse(ci_plan.gate(mode, dict(healthy, unknown={'result': 'success'})))
-            for job in healthy:
+    def test_gate_matrix_from_registered_jobs(self):
+        # Independent of the planner's job constants and skip logic.
+        jobs = {e['job'] for e in json.loads((ROOT/'tests/suites.json').read_text())['entrypoints']} - {'required'}
+        common = {'scope', 'identity', 'static'}
+        for event, mode, active in (
+                ('pull_request', 'DOCS_ONLY', common), ('push', 'DOCS_ONLY', common),
+                ('pull_request', 'FAST', common | {'contracts'}),
+                ('push', 'FAST', common | {'contracts', 'regression'}),
+                ('pull_request', 'FULL', jobs), ('push', 'FULL', jobs)):
+            healthy = {j: {'result': 'success' if j in active else 'skipped'} for j in jobs}
+            self.assertTrue(ci_plan.gate(mode, event, healthy))
+            self.assertFalse(ci_plan.gate(mode, event, dict(healthy, unknown={'result': 'success'})))
+            for job in jobs:
                 for result in ('failure', 'cancelled', 'skipped', 'success', '', None):
                     if result != healthy[job]['result']:
-                        with self.subTest(mode=mode, job=job, result=result):
-                            self.assertFalse(ci_plan.gate(mode, healthy | {job: {'result': result}}))
+                        with self.subTest(mode=mode, event=event, job=job, result=result):
+                            self.assertFalse(ci_plan.gate(mode, event, healthy | {job: {'result': result}}))
                 needs = healthy.copy()
                 del needs[job]
-                self.assertFalse(ci_plan.gate(mode, needs))
-        self.assertFalse(ci_plan.gate(None, healthy))
-        self.assertFalse(ci_plan.gate('FULL', []))
+                self.assertFalse(ci_plan.gate(mode, event, needs))
+        self.assertFalse(ci_plan.gate(None, event, healthy))
+        self.assertFalse(ci_plan.gate('FULL', event, []))
 
     def test_gate_command_exit_status_is_fail_closed(self):
         for raw, mode in (('{', 'FULL'), ('{}', 'FULL'), ('{}', 'DOCS_ONLY'), ('{}', 'unknown')):
@@ -159,6 +176,13 @@ class ManifestTests(unittest.TestCase):
 
     def test_complete_current_inventory(self):
         self.assertEqual(ci_manifest.check()['orphan_tests'], 0)
+
+    def test_registered_platforms_and_contracts(self):
+        entries = json.loads((ROOT/'tests/suites.json').read_text())['entrypoints']
+        self.assertCountEqual([e['command'].split()[-1] for e in entries if e['path'] == 'tests/update_boot.sh'],
+                              ['24.04', '26.04', 'debian13'])
+        self.assertEqual([Path(e['path']).stem for e in entries if e['job'] == 'contracts'],
+                         ['bootstrap_versions', 'preflight', 'versions', 'contracts', 'locks'])
 
     def test_split_lifecycle_cannot_omit_a_profile(self):
         path = self.root/'.github/workflows/checks.yml'
@@ -196,6 +220,9 @@ class ManifestTests(unittest.TestCase):
         workflow = yaml.safe_load(path.read_text())
         manifest = json.loads(meta.read_text())
         for token, replacement in [('bash tests/fresh.sh', 'bash tests/fresh.sh || true'),
+                                   ('bash tests/fresh.sh', 'bash tests/fresh.sh --help'),
+                                   ('bash tests/locks.sh', 'bash tests/locks.sh --help'),
+                                   ('python3 tests/update_bootstrap.py', 'python3 tests/update_bootstrap.py --help'),
                                    ('bash tests/three-x-ui.sh --part 2', 'bash tests/three-x-ui.sh --part 1'),
                                    ('bash tests/update_boot.sh 24.04', 'bash tests/update_boot.sh 26.04')]:
             path.write_text(yaml.safe_dump(workflow).replace(token, replacement))
@@ -210,6 +237,40 @@ class ManifestTests(unittest.TestCase):
             path.write_text(yaml.safe_dump(value))
             meta.write_text(json.dumps(dict(manifest, entrypoints=entries)))
             with self.subTest(command=command), self.assertRaises(AssertionError):
+                ci_manifest.check(self.root)
+
+    def test_split_cannot_replay_or_bypass_a_contract(self):
+        workflow = self.root/'.github/workflows/checks.yml'
+        meta = self.root/'tests/suites.json'
+        original = yaml.safe_load(workflow.read_text())
+        inventory = json.loads(meta.read_text())
+        runner = self.root/'tests/run.sh'
+        source = runner.read_text()
+        for defect in ('replay', 'shell', 'hidden', 'root', 'moved', 'inside-run'):
+            runner.write_text(source)
+            value, manifest = copy.deepcopy((original, inventory))
+            steps = value['jobs']['contracts']['steps']
+            contract = next(e for e in manifest['entrypoints'] if e['job'] == 'contracts')
+            if defect == 'inside-run':
+                runner.write_text(source + contract['command'] + '\n')
+            elif defect == 'moved':
+                contract['job'] = 'lifecycle'
+                step = next(s for s in steps if s.get('run') == contract['command'])
+                steps.remove(step)
+                value['jobs']['lifecycle']['steps'].insert(3, step)
+            elif defect == 'shell':
+                steps[-1]['shell'] = 'true {0}'
+            elif defect == 'hidden':
+                steps.append({'run': 'bash tests/locks.sh # tests/ci_apt.sh'})
+            elif defect == 'replay':
+                value['jobs']['lifecycle']['steps'].append({'run': contract['command']})
+                manifest['entrypoints'].append(dict(contract, job='lifecycle'))
+            else:
+                step = next(s for s in steps if s.get('run') == contract['command'])
+                step['run'] = contract['command'] = 'sudo ' + contract['command']
+            workflow.write_text(yaml.safe_dump(value))
+            meta.write_text(json.dumps(manifest))
+            with self.subTest(defect=defect), self.assertRaises(AssertionError):
                 ci_manifest.check(self.root)
 
     def test_concurrency_cancels_only_older_runs_of_the_same_pr(self):

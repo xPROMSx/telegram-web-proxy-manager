@@ -88,7 +88,7 @@ while [[ $1 != -- ]]; do
     shift
 done
 shift
-network=(-o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
+network=(-o Acquire::Languages=none -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15)
 log=$work/apt.log
 security_age=172800
 updates_age=259200

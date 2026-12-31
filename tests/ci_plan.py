@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-FAST = ('static', 'regression')
+FAST = ('static', 'contracts', 'regression')
 SYSTEM = {'system26': '26.04', 'system24': '24.04', 'debian13': 'debian13'}
 FULL_ONLY = ('uninstall_standard_1', 'uninstall_includes_1', 'nginx_1', 'nginx_2',
              'lifecycle', 'telemt', 'uninstall_standard_2', 'uninstall_includes_2',
@@ -70,8 +70,10 @@ def classify(base, head, event, repository='.', internal=False, branch=''):
         return full | dict(reason='diff unavailable')
 
 
-def gate(mode, needs):
-    skipped = {'FULL': (), 'FAST': FULL_ONLY, 'DOCS_ONLY': ('regression', *FULL_ONLY)}
+def gate(mode, event, needs):
+    skipped = {'FULL': (), 'DOCS_ONLY': ('contracts', 'regression', *FULL_ONLY)}
+    if event in ('pull_request', 'push'):
+        skipped['FAST'] = FULL_ONLY if event == 'push' else ('regression', *FULL_ONLY)
     if mode not in skipped or not isinstance(needs, dict) or set(needs) != set(REQUIRED):
         return False
     return all(isinstance(needs[job], dict) and needs[job].get('result') ==
@@ -82,12 +84,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('operation', choices=('classify', 'gate'))
     args = parser.parse_args()
-    result = classify(os.getenv('CI_BASE'), os.getenv('CI_HEAD'), os.getenv('CI_EVENT'),
+    event = os.getenv('CI_EVENT')
+    result = classify(os.getenv('CI_BASE'), os.getenv('CI_HEAD'), event,
                       internal=os.getenv('CI_INTERNAL') == 'true', branch=os.getenv('CI_BRANCH'))
     if args.operation == 'gate':
         try:
             mode = os.getenv('CI_MODE')
-            accepted = mode == result['mode'] and gate(mode, json.loads(os.environ.get('CI_NEEDS', '')))
+            accepted = mode == result['mode'] and gate(mode, event, json.loads(os.environ.get('CI_NEEDS', '')))
         except (ValueError, TypeError):
             accepted = False
         print('CI / Required: ' + ('PASS' if accepted else 'FAIL'))

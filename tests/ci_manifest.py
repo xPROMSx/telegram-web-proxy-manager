@@ -1,4 +1,5 @@
 """Inventory and explicit execution-path check; this does not execute suites."""
+from collections import Counter
 import json
 from pathlib import Path
 import re
@@ -32,7 +33,9 @@ def check(root=ROOT):
     assert jobs['required']['name'] == 'CI / Required'
     assert jobs['required']['if'] in ('always()', '${{ always() }}')
     assert set(jobs['required']['needs']) == set(REQUIRED), 'gate omitted a job'
+    assert 'defaults' not in workflow
     for name, job in jobs.items():
+        assert 'defaults' not in job
         assert workflow['env'].keys().isdisjoint(job.get('env', {})), 'job overrides workflow inputs'
         checkout = job['steps'][0]
         assert re.fullmatch('actions/checkout@[0-9a-f]{40}', checkout['uses'])
@@ -45,17 +48,22 @@ def check(root=ROOT):
             assert workflow['env'].keys().isdisjoint(step.get('env', {})), 'step overrides workflow inputs'
             if 'TELEMT_TEST_GITHUB_TOKEN' in step.get('env', {}):
                 assert step['run'] == 'bash tests/pinned.sh' or 'python3 tests/update_provenance.py ' in step['run']
+            assert 'shell' not in step, 'step overrides command interpreter'
             assert 'if' not in step and not step.get('continue-on-error', False), 'step can bypass coverage'
     gate_step = jobs['required']['steps'][-1]
     assert gate_step['run'].strip() == 'python3 tests/ci_plan.py gate'
     assert gate_step['env'] == {'CI_MODE': '${{ needs.scope.outputs.mode }}',
                                 'CI_NEEDS': '${{ toJSON(needs) }}'}
-    assert jobs['regression']['needs'] == ['scope']
-    assert jobs['regression']['if'] == "needs.scope.outputs.mode == 'FAST' || needs.scope.outputs.mode == 'FULL'"
+    for name in ('contracts', 'regression'):
+        assert jobs[name]['needs'] == ['scope']
+        assert jobs[name]['name'] == 'CI / ' + name.title()
+    assert jobs['contracts']['if'] == "needs.scope.outputs.mode == 'FAST' || needs.scope.outputs.mode == 'FULL'"
+    assert jobs['regression']['if'] == ("needs.scope.outputs.mode == 'FULL' || "
+                                        "(github.event_name == 'push' && needs.scope.outputs.mode == 'FAST')")
     for job in FULL_ONLY:
         assert jobs[job]['needs'] == ['scope']
         assert jobs[job]['if'] == "needs.scope.outputs.mode == 'FULL'", 'FULL job can be skipped'
-    assert 'if' not in jobs['scope']
+    assert 'if' not in jobs['scope'] and 'needs' not in jobs['scope']
     assert 'if' not in jobs['static'] and 'needs' not in jobs['static']
     assert workflow['permissions'] == {'contents': 'read'}
     events = workflow.get('on', workflow.get(True))
@@ -72,14 +80,30 @@ def check(root=ROOT):
         # The local runner takes these exact standalone steps in workflow order.
         registered = [entry['command'] for entry in entries if entry['job'] == job]
         executed = [step['run'] for step in jobs[job]['steps']
-                    if 'tests/' in step.get('run', '') and 'tests/ci_apt.sh' not in step['run']]
+                    if 'tests/' in step.get('run', '').replace('tests/ci_apt.sh', '')]
         assert registered and registered == executed, 'entrypoint mismatch: ' + job
         assert len(set(registered)) == len(registered), 'duplicate command: ' + job
+    contracts = [e['path'] for e in entries if e['job'] == 'contracts']
+    assert len(contracts) == 5 and all(p.endswith('.sh') for p in contracts)
+    assert {e['path'] for e in entries if e['job'] == 'regression'} == {
+        'tests/run.sh', 'tests/update_transactions.py', 'tests/update_bootstrap.py'}
+    counts = Counter(e['path'] for e in entries)
+    assert {path: n for path, n in counts.items() if n > 1} == {
+        'tests/ci_plan.py': 2, 'tests/pinned.sh': 2, 'tests/uninstall.sh': 4,
+        'tests/three-x-ui.sh': 2, 'tests/update_boot.sh': len(SYSTEM),
+        'tests/update_provenance.py': len(SYSTEM) + 3}, 'unexpected suite repetitions'
     verification = {e['job']: e['command'] for e in entries if e['path'] == 'tests/update_provenance.py'}
     assert set(verification) == {*SYSTEM, 'arm', 'uninstall_standard_2', 'uninstall_includes_2'}
     assert len(set(verification.values())) == 1, 'provenance commands differ'
     for entry in entries:
-        assert entry['job'] in jobs
+        path, job = entry['path'], entry['job']
+        assert job in jobs
+        if job in ('contracts', 'regression'):
+            prefix = '' if job == 'contracts' else 'sudo env PYTHONDONTWRITEBYTECODE=1 '
+            interpreter = 'bash' if path.endswith('.sh') else 'python3'
+            assert entry['command'] == f'{prefix}{interpreter} {path}', 'wrong privilege or arguments: ' + path
+        if counts[path] == 1 and job not in ('identity', 'arm'):
+            assert entry['command'].endswith(' ' + path), 'unexpected arguments: ' + path
         assert not re.search(r'[|;&<>#`\n]', entry['command']), 'expected a single command'
         assert re.fullmatch(r'(?:sudo (?:--preserve-env=\w+ )?(?:env (?:\w+=\S+ )+)?)?'
                             r'(?:bash|python3) ' + re.escape(entry['path']) + r'(?: .*)?', entry['command']), entry['path']
@@ -101,7 +125,9 @@ def check(root=ROOT):
     assert discovery == {'pattern': 'tests/test_*.py', 'entrypoint': 'tests/run.sh',
                          'command': "python3 -m unittest discover -s tests -p 'test_*.py' -v"}
     assert discovery['entrypoint'] in reachable
-    assert discovery['command'] in (root / discovery['entrypoint']).read_text().splitlines()
+    runner = (root / discovery['entrypoint']).read_text()
+    assert runner.splitlines().count(discovery['command']) == 1
+    assert not any(path in runner for path in contracts), 'contract repeated in Regression'
     assert discovery['command'].replace('test_*', 'test_ci*') in (root / 'tests/ci_static.sh').read_text().splitlines()
     discovered = {str(p.relative_to(root)) for p in root.glob(discovery['pattern'])}
     assert discovered, 'empty discovery'

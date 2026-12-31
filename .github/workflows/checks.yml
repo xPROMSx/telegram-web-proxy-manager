@@ -61,16 +61,39 @@ jobs:
     - name: Check exact HEAD
       run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
     - name: Install static tools
-      run: sudo bash tests/ci_apt.sh apt-get -- shellcheck python3-yaml
+      run: |-
+        if ! dpkg --compare-versions "$(shellcheck --version | awk '/^version:/ {print $2}')" ge 0.9.0 ||
+           ! python3 -c 'import yaml; assert int(yaml.__version__.split(".")[0]) >= 6'; then
+          sudo bash tests/ci_apt.sh apt-get -- shellcheck python3-yaml
+        fi
     - name: Syntax, ShellCheck, pinned actionlint and CI contracts
       run: bash tests/ci_static.sh
     - run: python3 tests/ci_manifest.py
     - run: python3 tests/ci_docs.py
+  contracts:
+    name: CI / Contracts
+    needs:
+    - scope
+    if: needs.scope.outputs.mode == 'FAST' || needs.scope.outputs.mode == 'FULL'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        ref: ${{ github.event.pull_request.head.sha || github.sha }}
+    - name: Check exact HEAD
+      run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
+    - run: bash tests/bootstrap_versions.sh
+    - run: bash tests/preflight.sh
+    - run: bash tests/versions.sh
+    - run: bash tests/contracts.sh
+    - run: bash tests/locks.sh
   regression:
     name: CI / Regression
     needs:
     - scope
-    if: needs.scope.outputs.mode == 'FAST' || needs.scope.outputs.mode == 'FULL'
+    if: needs.scope.outputs.mode == 'FULL' || (github.event_name == 'push' && needs.scope.outputs.mode == 'FAST')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -84,11 +107,6 @@ jobs:
       run: sudo bash tests/ci_apt.sh apt-get -- shellcheck jq nginx libnginx-mod-stream iptables nftables conntrack certbot passwd iproute2 util-linux curl
         python3 python3-yaml openssl ca-certificates
     - run: sudo env PYTHONDONTWRITEBYTECODE=1 bash tests/run.sh
-    - run: bash tests/bootstrap_versions.sh
-    - run: bash tests/preflight.sh
-    - run: bash tests/versions.sh
-    - run: bash tests/contracts.sh
-    - run: bash tests/locks.sh
     - run: sudo env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_transactions.py
     - run: sudo env PYTHONDONTWRITEBYTECODE=1 python3 tests/update_bootstrap.py
   telemt:
@@ -137,8 +155,8 @@ jobs:
     - name: Check exact HEAD
       run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
     - name: Install test tools
-      run: sudo bash tests/ci_apt.sh apt-get -- shellcheck jq nginx libnginx-mod-stream iptables nftables conntrack certbot passwd iproute2 util-linux curl
-        python3 python3-yaml openssl ca-certificates
+      run: sudo bash tests/ci_apt.sh apt-get -- jq passwd iproute2 util-linux curl python3 openssl ca-certificates
+    - run: bash tests/acme.sh
     - run: bash tests/fresh.sh
     - run: bash tests/fresh-rollback.sh
     - run: sudo bash tests/fresh-account.sh
@@ -159,8 +177,7 @@ jobs:
     - name: Check exact HEAD
       run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
     - name: Install test tools
-      run: sudo bash tests/ci_apt.sh apt-get -- shellcheck jq nginx libnginx-mod-stream iptables nftables conntrack certbot passwd iproute2 util-linux curl
-        python3 python3-yaml openssl ca-certificates
+      run: sudo bash tests/ci_apt.sh apt-get -- jq certbot passwd util-linux curl python3 openssl ca-certificates
     - run: sudo env PYTHONDONTWRITEBYTECODE=1 bash tests/uninstall.sh --part 1
   uninstall_standard_2:
     name: Integration / Uninstall standard 2
@@ -177,8 +194,7 @@ jobs:
     - name: Check exact HEAD
       run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
     - name: Install test tools
-      run: sudo bash tests/ci_apt.sh apt-get -- shellcheck jq nginx libnginx-mod-stream iptables nftables conntrack certbot passwd iproute2 util-linux curl
-        python3 python3-yaml openssl ca-certificates
+      run: sudo bash tests/ci_apt.sh apt-get -- jq certbot passwd util-linux curl python3 openssl ca-certificates
     - name: Private official artifact directory
       run: |-
         provenance="/var/tmp/twm-provenance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -204,8 +220,7 @@ jobs:
     - name: Check exact HEAD
       run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
     - name: Install test tools
-      run: sudo bash tests/ci_apt.sh apt-get -- shellcheck jq nginx libnginx-mod-stream iptables nftables conntrack certbot passwd iproute2 util-linux curl
-        python3 python3-yaml openssl ca-certificates
+      run: sudo bash tests/ci_apt.sh apt-get -- jq certbot passwd util-linux curl python3 openssl ca-certificates
     - run: sudo env PYTHONDONTWRITEBYTECODE=1 bash tests/uninstall.sh --part 1 --includes
   uninstall_includes_2:
     name: Integration / Uninstall includes 2
@@ -222,8 +237,7 @@ jobs:
     - name: Check exact HEAD
       run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
     - name: Install test tools
-      run: sudo bash tests/ci_apt.sh apt-get -- shellcheck jq nginx libnginx-mod-stream iptables nftables conntrack certbot passwd iproute2 util-linux curl
-        python3 python3-yaml openssl ca-certificates
+      run: sudo bash tests/ci_apt.sh apt-get -- jq certbot passwd util-linux curl python3 openssl ca-certificates
     - name: Private official artifact directory
       run: |-
         provenance="/var/tmp/twm-provenance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -249,9 +263,7 @@ jobs:
     - name: Check exact HEAD
       run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
     - name: Install test tools
-      run: sudo bash tests/ci_apt.sh apt-get -- shellcheck jq nginx libnginx-mod-stream iptables nftables conntrack certbot passwd iproute2 util-linux curl
-        python3 python3-yaml openssl ca-certificates
-    - run: bash tests/acme.sh
+      run: sudo bash tests/ci_apt.sh apt-get -- jq nginx libnginx-mod-stream iproute2 util-linux curl python3 openssl ca-certificates
     - run: sudo bash tests/renewal.sh
     - run: bash tests/nginx.sh
     - run: bash tests/three-x-ui.sh --part 1
@@ -270,8 +282,7 @@ jobs:
     - name: Check exact HEAD
       run: test "$(git rev-parse HEAD)" = "$CI_HEAD"
     - name: Install test tools
-      run: sudo bash tests/ci_apt.sh apt-get -- shellcheck jq nginx libnginx-mod-stream iptables nftables conntrack certbot passwd iproute2 util-linux curl
-        python3 python3-yaml openssl ca-certificates
+      run: sudo bash tests/ci_apt.sh apt-get -- jq nginx libnginx-mod-stream iproute2 util-linux curl python3 openssl ca-certificates
     - run: bash tests/three-x-ui.sh --part 2
   system26:
     name: System / Ubuntu 26.04
@@ -381,6 +392,7 @@ jobs:
     - scope
     - identity
     - static
+    - contracts
     - regression
     - telemt
     - lifecycle
